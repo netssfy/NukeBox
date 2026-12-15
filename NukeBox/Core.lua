@@ -7,11 +7,13 @@ local UnitExists = UnitExists
 
 local DEFAULTS = {
   version = 1,
-  enemies = { point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0 },
+  enemies = { enabled = true, point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0 },
   allies = { enabled = true, point = { "CENTER", "UIParent", "CENTER", -300, 0 }, scale = 1.0 },
   locked = false,
   showCast = true,
   compactAt = 16,
+  controls = { collapsed = false },
+  cooldowns = { characters = {} },
   markers = {
     enabled = true,
     showEnemies = true,
@@ -89,6 +91,15 @@ local function RefreshEnemies()
     ns.Units_RescanAll()
     ns.Allies_Rebuild() -- scoreboard may fill in missing ally classes
   end
+  for _, panel in pairs(ns.panels) do
+    for _, row in ipairs(panel.rows) do ns.Row_UpdateScore(row) end
+  end
+end
+
+function ns.Core_UpdatePanelVisibility()
+  local shown = active or ns.testMode
+  ns.Panel_SetShown(ns.enemyPanel, shown and NukeBoxDB.enemies.enabled)
+  ns.Panel_SetShown(ns.allyPanel, shown and NukeBoxDB.allies.enabled)
 end
 
 local function Activate()
@@ -100,8 +111,7 @@ local function Activate()
   ns.Panel_EnsureRows(ns.enemyPanel, size)
   ns.Panel_EnsureRows(ns.allyPanel, size)
   ns.Panel_SetList(ns.enemyPanel, ns.enemyOrder)
-  ns.Panel_SetShown(ns.enemyPanel, true)
-  ns.Panel_SetShown(ns.allyPanel, NukeBoxDB.allies.enabled)
+  ns.Core_UpdatePanelVisibility()
   ns.Allies_Rebuild()
   P.RequestScores()
   ticker = C_Timer.NewTicker(5, P.RequestScores)
@@ -130,7 +140,7 @@ function ns.Core_Refresh()
   if P.IsInBattleground() then
     if active then
       ns.Panel_SetList(ns.enemyPanel, ns.enemyOrder)
-      ns.Panel_SetShown(ns.allyPanel, NukeBoxDB.allies.enabled)
+      ns.Core_UpdatePanelVisibility()
       if NukeBoxDB.allies.enabled then ns.Allies_Rebuild() end
     else
       Activate()
@@ -158,6 +168,9 @@ function handlers.ADDON_LOADED(name)
     row:SetAttribute("macrotext2", P.FocusMacro(rec.name))
   end
   ns.Allies_Init()
+  if P.Supports.KeyCooldowns then ns.KeyCooldowns_Init() end
+  ns.Options_Init()
+  ns.Controls_Init()
 end
 
 function handlers.PLAYER_ENTERING_WORLD()
@@ -188,6 +201,7 @@ function handlers.PVP_MATCH_STATE_CHANGED()
   if P.IsMatchComplete() and ticker then
     ticker:Cancel()
     ticker = nil
+    P.RequestScores()
   end
 end
 
@@ -257,6 +271,7 @@ f:RegisterEvent("PLAYER_TARGET_CHANGED")
 -- Slash commands ------------------------------------------------------------
 
 local HELP = {
+  "/nb config — 打开配置页面",
   "/nb lock | unlock — 锁定 / 解锁拖动",
   "/nb scale <0.5-2> — 缩放两个面板",
   "/nb test [10|15|40] — 测试模式",
@@ -272,6 +287,38 @@ local HELP = {
 local function ApplyPanels()
   for _, panel in pairs(ns.panels) do ns.Panel_ApplySettings(panel) end
   if InCombatLockdown() then ns.Print("战斗中，脱战后生效") end
+end
+
+function ns.Settings_ApplyPanels()
+  ns.Panel_SetList(ns.enemyPanel, ns.enemyPanel.list)
+  if active and not ns.testMode then
+    if NukeBoxDB.allies.enabled then ns.Allies_Rebuild() end
+  elseif ns.testMode then
+    ns.Panel_SetList(ns.allyPanel, ns.allyPanel.list)
+  end
+  ns.Core_UpdatePanelVisibility()
+  ApplyPanels()
+  ns.Controls_Refresh()
+end
+
+function ns.Settings_ApplyMarkers()
+  if active then ns.NameplateCVars_Refresh() end
+  ns.Markers_Refresh()
+  ns.Controls_Refresh()
+end
+
+function ns.Settings_Reset()
+  local saved = NukeBoxDB.markers.savedCVars
+  wipe(NukeBoxDB)
+  FillDefaults(NukeBoxDB, DEFAULTS)
+  NukeBoxDB.markers.savedCVars = saved
+  for kind, panel in pairs(ns.panels) do panel.db = NukeBoxDB[kind] end
+  ns.Controls_ApplyPosition()
+  ns.Settings_ApplyPanels()
+  ns.Settings_ApplyMarkers()
+  if P.Supports.KeyCooldowns then ns.KeyCooldowns_Refresh() end
+  ns.Options_Refresh()
+  ns.Print("已重置")
 end
 
 local function MarkersCommand(arg, value)
@@ -290,6 +337,8 @@ local function MarkersCommand(arg, value)
     local n = tonumber(value)
     if not n or n < 16 or n > 64 then ns.Print("用法：/nb markers size <16-64>") return end
     m.size = n
+    ns.Markers_Refresh()
+    return
   elseif arg == "cvars" then
     m.manageCVars = value == "on"
     ns.Print("自动开关姓名板：" .. (m.manageCVars and "开" or "关"))
@@ -301,18 +350,22 @@ local function MarkersCommand(arg, value)
       fn(f, "NAME_PLATE_UNIT_REMOVED")
     end
     ns.Print("标记测试：" .. (ns.markersWanted and "开（需要打开姓名板）" or "关"))
+    ns.Markers_Refresh()
+    return
   else
     ns.Print("未知参数，输入 /nb 查看帮助")
     return
   end
-  ns.Markers_Refresh()
+  ns.Settings_ApplyMarkers()
 end
 
 SLASH_NUKEBOX1 = "/nb"
 SlashCmdList.NUKEBOX = function(msg)
   local cmd, arg, value = strsplit(" ", (msg or ""):lower())
   arg = arg or ""
-  if cmd == "lock" or cmd == "unlock" then
+  if cmd == "config" then
+    ns.Options_Open()
+  elseif cmd == "lock" or cmd == "unlock" then
     NukeBoxDB.locked = cmd == "lock"
     ns.Print(NukeBoxDB.locked and "已锁定" or "已解锁")
   elseif cmd == "scale" then
@@ -328,19 +381,13 @@ SlashCmdList.NUKEBOX = function(msg)
   elseif cmd == "allies" then
     if arg ~= "on" and arg ~= "off" then ns.Print("用法：/nb allies on|off") return end
     NukeBoxDB.allies.enabled = arg == "on"
-    ns.Core_Refresh()
+    ns.Settings_ApplyPanels()
   elseif cmd == "reset" then
-    local saved = NukeBoxDB.markers.savedCVars
-    wipe(NukeBoxDB)
-    FillDefaults(NukeBoxDB, DEFAULTS)
-    NukeBoxDB.markers.savedCVars = saved
-    for kind, panel in pairs(ns.panels) do panel.db = NukeBoxDB[kind] end
-    ApplyPanels()
-    ns.Markers_Refresh()
-    ns.Print("已重置")
+    ns.Settings_Reset()
   elseif cmd == "markers" then
     MarkersCommand(arg, value)
   else
     for _, line in ipairs(HELP) do ns.Print(line) end
   end
+  ns.Options_Refresh()
 end

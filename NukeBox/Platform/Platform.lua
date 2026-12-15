@@ -10,10 +10,35 @@ local addonName, ns = ...
 --   Supports.CastDuration       Unit*Duration + StatusBar:SetTimerDuration
 --   Supports.HealthPercentText  UnitHealthPercent with a 0..100 curve
 --   Supports.FriendlyNameplates friendly plates are addon-accessible (runtime)
+--   Supports.KeyCooldowns      player spell tracking is available
+--   Supports.BattlefieldMap    client provides a native battlefield map
+--   Supports.ScoreTotals       scoreboard damage and healing columns are available
+--   Supports.GraveyardTimer    client reports the local spirit healer countdown
+--   GraveyardRangeEvents       { enter = event, leave = event }
+--   CanShowGraveyardTimer()    plain bool; player is a ghost in an unfinished BG
+--   GraveyardSeconds()         plain positive number or nil
+--   GraveyardName()            plain localized name of a confident nearby match or nil
+--   Supports.AlteracTimers     native objective POI data is available
+--   AlteracObjectiveEvent      map POIs changed
+--   IsAlteracMatchActive()     plain bool
+--   ReadAlteracObjectives()    map of name -> { contested, attacker, seconds } or nil,
+--                              all fields plain; attacker and seconds may be nil
+--   IsBattlefieldMapShown()    plain bool
+--   ToggleBattlefieldMap()     use the client's native map toggle
+--   ObserveBattlefieldMap(fn)  invoke fn when the native map opens or closes
+--   KeyCooldownEvents          { rebuild = { event, ... }, update = { event, ... } }
+--   CharacterKey()             plain stable character key or nil
+--   ResolveKeySpell(input)     plain canonical spell ID for a known active spell or nil
+--   KeySpellInfo(id)            plain name, icon, usable spell ID (nil when unlearned)
+--   SetKeySpellCooldown(widget, castID) applies native timer (may contain secrets)
 --   IsInBattleground()          bool
 --   BattlegroundSize()          max players per team for the current BG
 --   RequestScores()             ask the server for scoreboard data
---   ReadScoreboard()            array of { key, displayName, classToken, isEnemy } or nil
+--   ReadScoreboard()            rows, canPrune; nil rows means no snapshot
+--                               Row: { key, displayName, classToken, isEnemy }
+--                               canPrune is true only for a complete match roster.
+--                               Optional damageText and healingText may be secret.
+--                               Pass these strings directly to FontString:SetText.
 --   ResetMatch()                forget cached per-match state (ally faction)
 --   UnitKey(unit)               roster key or nil
 --   IsMatchComplete()           bool

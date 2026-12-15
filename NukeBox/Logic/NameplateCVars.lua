@@ -18,8 +18,10 @@ local function Apply()
       [names.allies] = C_CVar.GetCVar(names.allies),
     }
   end
-  if m.showEnemies then C_CVar.SetCVar(names.enemies, "1") end
-  if m.showAllies then C_CVar.SetCVar(names.allies, "1") end
+  local enemies = m.showEnemies and "1" or m.savedCVars[names.enemies]
+  local allies = m.showAllies and "1" or m.savedCVars[names.allies]
+  if enemies then C_CVar.SetCVar(names.enemies, enemies) end
+  if allies then C_CVar.SetCVar(names.allies, allies) end
 end
 
 local function Restore()
@@ -42,14 +44,18 @@ local function Run(action)
 end
 
 function ns.NameplateCVars_Enter()
+  ns.NameplateCVars_Refresh()
   if not db().manageCVars then
     local names = P.NameplateCVars
     if C_CVar.GetCVar(names.enemies) ~= "1" then
       ns.Print("敌方姓名板未开启，职业标记不可见（/nb markers cvars on 可自动开启）")
     end
-    return
   end
-  Run("apply")
+end
+
+function ns.NameplateCVars_Refresh()
+  local m = db()
+  Run(m.manageCVars and m.enabled and "apply" or "restore")
 end
 
 function ns.NameplateCVars_Leave()

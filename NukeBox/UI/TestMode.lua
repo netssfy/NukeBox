@@ -22,6 +22,8 @@ local function FakeList(n, isAlly)
       units = {},
       unit = (random() > 0.3) and "test" or nil,
       carrier = not isAlly and i == 1,
+      damageText = tostring(random(0, 650000)),
+      healingText = tostring(random(0, 250000)),
     }
   end
   table.sort(list, function(a, b)
@@ -67,8 +69,7 @@ function ns.TestMode_Toggle(n)
     ns.Panel_EnsureRows(panel, n)
   end
   ns.Panel_SetList(ns.enemyPanel, enemies)
-  ns.Panel_SetShown(ns.enemyPanel, true)
   ns.Panel_SetList(ns.allyPanel, allies)
-  ns.Panel_SetShown(ns.allyPanel, NukeBoxDB.allies.enabled)
+  ns.Core_UpdatePanelVisibility()
   ns.Print(string.format("测试模式：开（%d 人）。/nb test 关闭", n))
 end

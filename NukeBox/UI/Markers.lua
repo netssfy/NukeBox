@@ -13,22 +13,33 @@ ns.markersActive = false
 
 local function db() return NukeBoxDB.markers end
 
+local function CircleMask(marker, texture)
+  local mask = marker:CreateMaskTexture()
+  mask:SetAllPoints(texture)
+  mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask",
+    "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  texture:AddMaskTexture(mask)
+  return mask
+end
+
 local function CreateMarker(plate)
   local m = CreateFrame("Frame", nil, plate)
   m:SetFrameStrata("HIGH")
-  local bg = m:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(0, 0, 0, 0.8)
+  local border = m:CreateTexture(nil, "BACKGROUND")
+  border:SetAllPoints()
+  CircleMask(m, border)
   local icon = m:CreateTexture(nil, "ARTWORK")
   icon:SetPoint("TOPLEFT", 2, -2)
   icon:SetPoint("BOTTOMRIGHT", -2, 2)
-  m.icon = icon
-  m.border = ns.AddBorder(m, 2, 1, 0.2, 0.2, 1)
-  local bar = m:CreateTexture(nil, "OVERLAY")
-  bar:SetPoint("TOPLEFT", m, "BOTTOMLEFT", 0, -1)
-  bar:SetPoint("TOPRIGHT", m, "BOTTOMRIGHT", 0, -1)
-  bar:SetHeight(3)
-  m.classBar = bar
+  local bg = m:CreateTexture(nil, "BORDER")
+  bg:SetAllPoints(icon)
+  bg:SetColorTexture(0, 0, 0, 1)
+  bg:AddMaskTexture(CircleMask(m, icon))
+  local dot = m:CreateTexture(nil, "OVERLAY")
+  dot:SetPoint("TOP", m, "BOTTOM", 0, -1)
+  dot:SetSize(5, 5)
+  CircleMask(m, dot)
+  m.icon, m.border, m.classDot = icon, border, dot
   m:Hide()
   return m
 end
@@ -55,8 +66,8 @@ local function Show(unit, plate, classToken, side, key)
   Layout(m, plate)
   if not P.ClassIcon(classToken, m.icon) then return end
   local c = side == "enemy" and db().enemyColor or db().allyColor
-  ns.SetBorderColor(m.border, c[1], c[2], c[3], 1)
-  m.classBar:SetColorTexture(P.ClassColor(classToken))
+  m.border:SetColorTexture(c[1], c[2], c[3], 1)
+  m.classDot:SetColorTexture(P.ClassColor(classToken))
   m.key = key
   m.unit = unit
   byUnit[unit] = m

@@ -53,6 +53,7 @@ Forever 默认 `nameplateShowEnemies = 0`、`nameplateShowFriendlyPlayers = 0`�
 - 设置项 `manageCVars`（默认开）：
   - 进入战场且**不在战斗中**时：保存 `nameplateShowEnemies`、`nameplateShowFriendlyPlayers` 的原值到 SavedVariables，然后按开关设为 `1`。
   - 离开战场时：恢复原值。
+  - 战场内改动阵营开关时，开启的阵营设为 `1`，关闭的阵营恢复已保存的原值；关闭职业标记或 CVar 自动管理时恢复双方原值。
   - 战斗中 `SetCVar` 可能被拒绝：改动排队，在 `PLAYER_REGEN_ENABLED` 时执行。
   - `/reload` 或掉线后：如果 SavedVariables 里还有未恢复的原值，且已不在战场，下次登录时恢复。
 - `manageCVars` 关闭时，只在进入战场时提示一次"姓名板未开启，职业标记不可见"。
@@ -91,11 +92,12 @@ on NAME_PLATE_UNIT_ADDED(unit):
 | ---- | ---- |
 | 框体 | 插件自己的普通 `Frame`（非安全模板），`SetParent(plate)`，锚在 plate 顶部中央，`SetIgnoreParentScale(false)` 跟随姓名板缩放 |
 | 职业图标 | `ns.Platform.ClassIcon(classToken)` 返回图集名或贴图 + 纹理坐标。首选 `GetClassAtlas(classToken)`（SharedConstants.lua 中存在），拿不到时退回 `Interface\TargetingFrame\UI-Classes-Circles` + `CLASS_ICON_TCOORDS`（存在时）**[待验证]** |
-| 阵营边框 | 方形 1px 外框加底色，敌方红色 `(1, 0.2, 0.2)`，友方绿色 `(0.2, 1, 0.2)` |
-| 职业色 | 图标下方一条细色条，颜色来自 `C_ClassColor.GetClassColor(classToken)` |
+| 阵营边框 | 圆形图标外缘的 2px 色环，敌方默认红色 `(1, 0.2, 0.2)`，友方默认绿色 `(0.2, 1, 0.2)` |
+| 职业色 | 图标下方的圆点，颜色来自 `C_ClassColor.GetClassColor(classToken)` |
 | 目标放大 | `PLAYER_TARGET_CHANGED` 时，比较 `UnitKey("target")` 与各标记的 key，对应的标记 `SetScale(1.2)` |
 
 - 标记池：按姓名板框体复用（`markers[plate]`），`NAME_PLATE_UNIT_REMOVED` 时隐藏并清掉 key，不销毁。
+- 图标、阵营色环和职业色圆点使用 [原生圆形遮罩](https://warcraft.wiki.gg/wiki/UIOBJECT_MaskTexture)裁切。用 `/nb markers test` 验证轮廓、缩放和透明度，客户端实测 **[待验证]**。
 - 不注册 `OnUpdate`。所有刷新都由事件驱动，奥特兰克 80 人同屏时也只在姓名板增减时有开销。
 - 框体非安全，不受战斗锁限制；但父框体是暴雪姓名板，战斗中 `SetParent` / `SetPoint` 到姓名板是否允许 **[待验证]**。如果不允许，改为挂到 UIParent，并在 `OnUpdate` 中跟随姓名板位置（仅作为退路，默认不用）。
 
@@ -114,6 +116,8 @@ on NAME_PLATE_UNIT_ADDED(unit):
 | `ns.Platform.Supports.FriendlyNameplates` | 战场中友方姓名板是否可挂载（运行时检测：收到 `FORBIDDEN_NAME_PLATE_UNIT_ADDED` 的友方单位就置为 false） |
 
 ## 8. 设置与命令
+
+可在「NukeBox → 职业标记」配置所有显示选项；快捷控制条提供总开关，见 [0005](0005-options-and-controls.md)。
 
 SavedVariables 沿用 `NukeBoxDB`，新增子表：
 

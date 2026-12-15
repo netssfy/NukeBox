@@ -3,7 +3,13 @@
 ## Project Overview
 NukeBox is meant to be a set of PvP addons for World of Warcraft (`README.md`). It is licensed under Apache 2.0 (`LICENSE`).
 
-**Current state:** one addon, `NukeBox/` (WoW Forever, `## Interface: 16001`), implementing specs 0001 (enemy panel), 0002 (nameplate class markers), and 0003 (ally panel). Design specs live under `specs/` (not tracked by git). No tests, no build config, no scripts.
+**Current state:** one addon, `NukeBox/` (WoW Forever, `## Interface: 16001`). See `specs/README.md` for the feature and platform specs. No tests, no build config, no scripts.
+
+## Spec Maintenance
+
+- Every update must include a corresponding spec update. Write or revise the spec before implementing the change.
+- Extend the existing spec when the change belongs to an existing feature. Add a numbered spec and index entry for a distinct feature or a shared feature that spans multiple specs.
+- Record the intended behavior, relevant implementation details and how to verify the change. Mark client behavior that still needs in-game verification.
 
 ## Architecture & Data Flow
 One addon, `NukeBox/`, loaded by `NukeBox/NukeBox.toc` in this order:
@@ -13,10 +19,15 @@ One addon, `NukeBox/`, loaded by `NukeBox/NukeBox.toc` in this order:
 - `Logic/Units.lua`: binds unit tokens (arena > nameplate > target > focus) to enemy records; `ns.tokenToRec`.
 - `Logic/NameplateCVars.lua`: turns nameplates on in BGs and restores them after.
 - `UI/Frames.lua`: panels and rows (secure button + non-secure `content` child), combat-queued layout.
-- `UI/Elements.lua`: per-row health / cast / raid icon / carrier / target highlight.
+- `UI/Elements.lua`: per-row health / cast / raid icon / carrier / target highlight / scoreboard totals.
 - `UI/Allies.lua`: ally panel from `raidN` tokens.
 - `UI/Markers.lua`: class markers parented to nameplates.
 - `UI/TestMode.lua`: fake rows for `/nb test`.
+- `UI/KeyCooldowns.lua`: configured player cooldowns, countdowns and finish effects.
+- `UI/Options.lua`: game settings pages.
+- `UI/Graveyard.lua`: local battleground resurrection countdown.
+- `UI/AlteracTimers.lua`: Alterac Valley graveyard and fortification capture countdowns.
+- `UI/Controls.lua`: movable control bar and native battlefield map switch.
 - `Core.lua`: `NukeBoxDB` defaults, event routing, activate/deactivate on BG enter/leave, `/nb` slash command.
 
 General rules:

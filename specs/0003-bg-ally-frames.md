@@ -26,9 +26,10 @@
 3. 死亡 / 离线：血量条变灰，名字后缀"死亡" / "离线"。
 4. 左键选中队友。
 5. 高亮当前目标。
-6. 标题栏显示己方人数和职业统计。
+6. 标题栏显示己方人数和职业统计，自动换行与战斗限制沿用 [0001 的表头布局](0001-bg-enemy-frames.md#9-ui-布局)。
 7. 人数 >= `compactAt` 时压缩模式。
-8. 可单独开关（`/nb allies on|off`），位置单独保存。
+8. 可通过 `/nb allies on|off` 或 [配置页和控制条](0005-options-and-controls.md)单独开关，位置单独保存。
+9. 右侧显示每名队友的本场累计伤害和治疗，普通和紧凑模式均显示。
 
 ### v1 不做
 
@@ -67,6 +68,7 @@ on GROUP_ROSTER_UPDATE / 激活时：
 | 死亡 / 离线 | `UnitIsDeadOrGhost`、`UnitIsConnected`（plain bool） | `UNIT_HEALTH`、`UNIT_CONNECTION` |
 | 团队标记 | `GetRaidTargetIndex` → `SetRaidTargetIconTexture`（只判 nil） | `RAID_TARGET_UPDATE` |
 | 目标高亮 | `UnitKey("target") == key` | `PLAYER_TARGET_CHANGED` |
+| 累计伤害、治疗 | 用名单身份键关联 `ns.players[key]` 中的计分板文本；尚未匹配时显示 `—` | `UPDATE_BATTLEFIELD_SCORE`，不需要等待团队名单变化 |
 
 ## 6. 设置
 
@@ -85,6 +87,7 @@ on GROUP_ROSTER_UPDATE / 激活时：
 3. 左键点击行选中对应队友。
 4. 战斗中有人进出团队不报错，脱战后布局修正。
 5. 测试模式下与敌方面板同时显示。
+6. 战场内对照原生计分板，核对队友身份及两列累计值。用 `/nb test 40` 检查表头换行和紧凑模式的列对齐。实战秘密值的显示 **[待验证]**。
 
 ## 参考
 

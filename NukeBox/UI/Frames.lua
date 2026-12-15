@@ -9,6 +9,9 @@ local WIDTH = 200
 local ROW_H, ROW_H_COMPACT = 24, 14
 local CAST_H = 8
 local HEADER_H = 16
+local HEADER_PAD_X, HEADER_PAD_Y = 4, 2
+local SCORE_WIDTH = 72
+local PANEL_WIDTH = ns.Platform.Supports.ScoreTotals and WIDTH + 2 * SCORE_WIDTH or WIDTH
 
 ns.panels = {}
 ns.pendingLayout = false
@@ -36,12 +39,28 @@ function ns.SetBorderShown(border, shown)
   for i = 1, 4 do border[i]:SetShown(shown) end
 end
 
+local function ScoreColumn(parent, column, r, g, b, caption)
+  local text = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  text:SetWidth(SCORE_WIDTH - 8)
+  text:SetJustifyH("RIGHT")
+  text:SetWordWrap(false)
+  text:SetTextColor(r, g, b)
+  local x = WIDTH + column * SCORE_WIDTH - 5
+  if caption then
+    text:SetPoint("TOPRIGHT", parent, "TOPLEFT", x, -HEADER_PAD_Y)
+    text:SetText(caption)
+  else
+    text:SetPoint("RIGHT", parent, "LEFT", x, 0)
+  end
+  return text
+end
+
 -- Row: secure button (click target) + non-secure `content` child holding every
 -- visual, so data can be shown/cleared in combat without touching the button.
 local function CreateRow(panel, index)
   local row = CreateFrame("Button", nil, panel.frame, "SecureActionButtonTemplate")
   row:RegisterForClicks(GetCVarBool("ActionButtonUseKeyDown") and "AnyDown" or "AnyUp")
-  row:SetSize(WIDTH, ROW_H)
+  row:SetSize(PANEL_WIDTH, ROW_H)
   row.index = index
   row.panel = panel
 
@@ -56,7 +75,7 @@ local function CreateRow(panel, index)
   local health = CreateFrame("StatusBar", nil, c)
   health:SetStatusBarTexture(BAR_TEXTURE)
   health:SetPoint("TOPLEFT", 1, -1)
-  health:SetPoint("TOPRIGHT", -1, -1)
+  health:SetWidth(WIDTH - 2)
   health:SetHeight(ROW_H - 2)
   health:SetMinMaxValues(0, 1)
   health:SetValue(1)
@@ -122,6 +141,11 @@ local function CreateRow(panel, index)
   cast:Hide()
   row.cast = cast
 
+  if ns.Platform.Supports.ScoreTotals then
+    row.damage = ScoreColumn(c, 1, 1, 0.75, 0.42)
+    row.healing = ScoreColumn(c, 2, 0.55, 1, 0.67)
+  end
+
   row.border = AddBorder(c, 1, 0, 0, 0, 1)
   row.highlight = AddBorder(c, 2, 1, 0.82, 0, 1)
   ns.SetBorderShown(row.highlight, false)
@@ -146,7 +170,7 @@ end
 function ns.Panel_Create(kind, title)
   local panel = { kind = kind, title = title, rows = {}, list = {}, db = NukeBoxDB[kind] }
   local f = CreateFrame("Frame", "NukeBox" .. kind .. "Panel", UIParent)
-  f:SetSize(WIDTH, HEADER_H)
+  f:SetSize(PANEL_WIDTH, HEADER_H)
   f:SetClampedToScreen(true)
   f:SetMovable(true)
   f:Hide()
@@ -169,11 +193,17 @@ function ns.Panel_Create(kind, title)
   hbg:SetAllPoints()
   hbg:SetColorTexture(0, 0, 0, 0.6)
   local text = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-  text:SetPoint("LEFT", 4, 0)
-  text:SetPoint("RIGHT", -4, 0)
+  text:SetPoint("TOPLEFT", HEADER_PAD_X, -HEADER_PAD_Y)
+  text:SetWidth(WIDTH - 2 * HEADER_PAD_X)
   text:SetJustifyH("LEFT")
-  text:SetWordWrap(false)
+  text:SetWordWrap(true)
+  text:SetNonSpaceWrap(false)
+  text:SetMaxLines(1)
   panel.header, panel.headerText = header, text
+  if ns.Platform.Supports.ScoreTotals then
+    ScoreColumn(header, 1, 1, 0.75, 0.42, "伤害")
+    ScoreColumn(header, 2, 0.55, 1, 0.67, "治疗")
+  end
 
   RestorePosition(panel)
   ns.panels[kind] = panel
@@ -215,7 +245,7 @@ local function ApplySecure(panel)
       row:Hide()
     end
   end
-  panel.frame:SetHeight(HEADER_H + #list * (h + 1))
+  panel.frame:SetHeight(panel.header:GetHeight() + #list * (h + 1))
 end
 
 function ns.Panel_SetList(panel, list)
@@ -243,7 +273,15 @@ function ns.Panel_SetList(panel, list)
 end
 
 function ns.Panel_UpdateHeader(panel)
-  panel.headerText:SetText(string.format("%s %d  %s", panel.title, #panel.list, ns.Roster_ClassSummary(panel.list)))
+  local text = panel.headerText
+  local inCombat = InCombatLockdown()
+  if not inCombat then text:SetMaxLines(0) end
+  text:SetText(string.format("%s %d  %s", panel.title, #panel.list, ns.Roster_ClassSummary(panel.list)))
+  if not inCombat then
+    local lines = math.max(1, text:GetNumLines())
+    text:SetMaxLines(lines)
+    panel.header:SetHeight(math.max(HEADER_H, math.ceil(lines * text:GetLineHeight()) + 2 * HEADER_PAD_Y))
+  end
 end
 
 function ns.Panel_SetShown(panel, shown)
@@ -253,7 +291,12 @@ function ns.Panel_SetShown(panel, shown)
 end
 
 function ns.Panel_ApplySettings(panel)
-  if InCombatLockdown() then ns.pendingLayout = true return end
+  if InCombatLockdown() then
+    panel.pendingPosition = true
+    ns.pendingLayout = true
+    return
+  end
+  panel.pendingPosition = nil
   RestorePosition(panel)
   ApplySecure(panel)
 end
@@ -262,6 +305,10 @@ function ns.Panels_OnRegenEnabled()
   if not ns.pendingLayout then return end
   ns.pendingLayout = false
   for _, panel in pairs(ns.panels) do
+    if panel.pendingPosition then
+      RestorePosition(panel)
+      panel.pendingPosition = nil
+    end
     if panel.wantShown ~= nil then ns.Panel_SetShown(panel, panel.wantShown) end
     ns.Panel_EnsureRows(panel, math.max(#panel.rows, #panel.list))
     ns.Panel_SetList(panel, panel.list)

@@ -22,12 +22,12 @@
 ### v1 做
 
 1. 敌方名单面板，覆盖 Forever 全部 4 个战场：战歌峡谷 10v10、阿拉希盆地 15v15、黑矛群岛 15v15、奥特兰克山谷 40v40。
-2. 每行显示（风格 B，仿暴雪团队框架）：职业色血量条铺满整行，名字画在条上，左侧职业图标，右侧旗手标记、团队标记；细黑边框。
+2. 每行左侧为职业色血量条、名字、职业图标、旗手和团队标记，右侧为本场累计伤害和治疗；外侧有细黑边框。
 3. 血量条在单位绑定时实时更新，未绑定时显示上次值并变暗。
 4. 已绑定单位的施法条。
 5. 点击行：左键选中，右键设焦点。
 6. 高亮"我当前的目标"。
-7. 敌方职业统计（标题栏："3 战 2 法 ..."）。
+7. 敌方职业统计随标题栏宽度自动换行，下方名单随表头高度下移。
 8. 测试模式（假数据，可以在主城里调整布局）。
 9. 拖动、缩放、锁定，以及保存设置。
 
@@ -43,14 +43,13 @@
 | Retail Midnight 支持 | v1 先做 Forever；见文件头 |
 | DR 显示 | 依赖未验证的新事件，放到 v2 |
 | 距离淡出 | 结果经常是秘密值，放到 v2 |
-| 选项 GUI | v1 只用斜杠命令 |
 
-队友面板已改为 v1 做，见 [0003](0003-bg-ally-frames.md)。
+队友面板见 [0003](0003-bg-ally-frames.md)，配置入口和快捷开关见 [0005](0005-options-and-controls.md)。
 
 ## 3. 激活条件
 
 - 进入战场时激活：`PLAYER_ENTERING_WORLD` 触发后，若 `select(2, IsInInstance()) == "pvp"` 就启用，否则禁用并隐藏面板。
-- 对局状态：监听 `PVP_MATCH_STATE_CHANGED`，用 `C_PvP.GetActiveMatchState()`。对局结束（`Complete`）后停止刷新，面板保留到离开战场。
+- 对局状态：监听 `PVP_MATCH_STATE_CHANGED`，用 `C_PvP.GetActiveMatchState()`。对局结束（`Complete`）后停止定时请求并发起一次最终计分板请求，面板保留到离开战场。
 - 禁用时注销所有高频事件（`UNIT_HEALTH` 等）。
 
 ## 4. 数据模型
@@ -61,6 +60,8 @@ record = {
   name        = "Foo Bar",     -- Forever 为"名 姓"；Retail 为 "Foo-Realm"
   classToken  = "MAGE",
   isEnemy     = true,
+  damageText  = <string>,       -- 可为秘密值，仅用于显示
+  healingText = <string>,       -- 可为秘密值，仅用于显示
   -- 以下为运行时
   unit        = nil | "arena1" | "nameplate7" | "target" | "focus",
   carrier     = false,          -- 是否持旗 / 持球
@@ -73,7 +74,7 @@ ns.order = { nameKey, ... }      -- 按 classToken、name 排序
 
 - **主键用 `name`**：GUID 在对局中是秘密值，不能当表键。
 - 排序只用非秘密字段（`classToken`、`name`）。
-- 每次刷新给 `seen` 打上新序号，没被打上的记录就是已离开的玩家，删除。
+- 每次刷新给 `seen` 打上新序号。只有可用于清理的计分板快照才能删除本轮缺席的玩家。空快照、只包含一个阵营或部分行无法读取的快照仅更新可用数据，保留上次名单。玩家离开战场时清空缓存。
 
 ## 5. 名单刷新
 
@@ -81,10 +82,12 @@ ns.order = { nameKey, ... }      -- 按 classToken、name 排序
 2. 在 `C_Timer.NewTicker(5, RequestBattlefieldScoreData)` 维持刷新。
 3. `UPDATE_BATTLEFIELD_SCORE`：
    - 确定己方阵营：pcall 调用 `C_PvP.GetScoreInfoByPlayerGuid(UnitGUID("player"))`，并检查它的 `faction` / `name` 非秘密；结果缓存到本场结束。
-   - 遍历 `1..GetNumBattlefieldScores()`，按字段名读取 `name` / `classToken` / `faction`。不要用 `pairs`。
+   - 遍历 `1..GetNumBattlefieldScores()`，按字段名读取 `name` / `classToken` / `faction` / `damageDone` / `healingDone`。不要用 `pairs`。
    - `faction ~= myFaction` 的玩家视为敌人。
    - 名单发生变化时重排，并请求重建行（见 §8 战斗锁）。
+   - 名单成员和顺序没有变化时也刷新伤害和治疗文字，不重建行。
 4. 重入保护：`SetBattlefieldScoreFaction` 会同步触发 `UPDATE_BATTLEFIELD_SCORE`，需要加一个标志位来防止递归。
+5. Forever 平台层只有在本轮所有计分板行都成功解析并包含双方阵营时，才允许名单删除缺席记录。死亡、释放灵魂和等待复活期间的空或不完整数据不会清空名单。
 
 ## 6. 单位绑定
 
@@ -121,6 +124,7 @@ record = ns.players[key]
 | ---- | -------- | -------- | ---------- |
 | 职业图标 / 颜色 | `classToken` → `C_ClassColor.GetClassColor`、职业图标图集 | 名单刷新 | `classToken` 是秘密值时用灰色和问号 |
 | 名字 | `name`（Forever 显示完整"名 姓"；Retail 去掉服务器后缀） | 名单刷新 | 非秘密 |
+| 累计伤害、治疗 | [计分板](https://warcraft.wiki.gg/wiki/Struct_PVPScoreInfo)的 `damageDone`、`healingDone` | `UPDATE_BATTLEFIELD_SCORE` | 平台层格式化为整数文本，UI 直接传给 `FontString:SetText`。不可用时显示 `—`。不参与排序、比较或计算 |
 | 血量条 | `UnitHealthMax(unit)` → `SetMinMaxValues(0, max)`；`UnitHealth(unit)` → `SetValue` | `UNIT_HEALTH`、`UNIT_MAXHEALTH`（只处理已绑定 token） | 原样传给控件，不计算百分比；百分比文本用 `UnitHealthPercent(unit, true, CurveConstants.ScaleTo100)` 加 `string.format` |
 | 未绑定状态 | — | 解绑时 | 保留上次的值，整行 alpha 设为 0.5 |
 | 施法条 | `UnitCastingInfo` / `UnitChannelInfo`（图标、名字），`UnitCastingDuration` / `UnitChannelDuration` → `SetTimerDuration` | `UNIT_SPELLCAST_START` / `_STOP` / `_FAILED` / `_INTERRUPTED` / `_CHANNEL_START` / `_CHANNEL_STOP`（只处理已绑定 token） | 只显示 |
@@ -147,15 +151,15 @@ v1 不估算饰品冷却：BGEFixed 的估算冷却只靠"有人用了饰品"这
 ## 9. UI 布局
 
 ```text
-┌ 敌方 10  3战 2法 2牧 1德 1萨 1猎 ─────────┐   ← 标题栏（可拖动，锁定后隐藏）
-│ [职]█████ 名字 ███████████░░░░ 82% [旗][标] │   ← 职业色血量条铺满整行
-│      ▓▓▓▓ 变形术                          │   ← 施法条（无施法时隐藏）
-├──────────────────────────────────────────┤
-│ ...                                      │
+┌ 敌方 10  3战 2法 2牧 1德 ─────────┬─ 伤害 ─┬─ 治疗 ─┐
+│          1萨 1猎                   │        │        │
+│ [职]█████ 名字 ████ 82% [旗][标]  │  28000 │    900 │
+│      ▓▓▓▓ 变形术                   │        │        │
 ```
 
-- 行高默认 24px，宽 200px，可通过 `scale` 整体缩放。血量条用 `Interface\TargetingFrame\UI-StatusBar`，底色为职业色的 25% 亮度，外框 1px 黑边。
-- 敌人数 >= `compactAt`（默认 16，即奥特兰克 40 人）时启用**压缩模式**：行高 14px，只保留职业色血量条 + 名字，隐藏施法条和百分比。
+- 血量和名字区域宽 200px。平台报告 `Supports.ScoreTotals` 时，右侧附加两个 72px 数据列。整块面板可通过 `scale` 缩放。
+- 表头根据职业统计调整行数和高度。战斗中沿用已有高度，必要时暂时截断统计，脱战后重新计算。
+- 敌人数达到 `compactAt`（默认 16）时启用紧凑模式，行高 14px，隐藏职业图标、施法条和血量百分比，保留伤害和治疗列。
 - 未绑定行的 alpha 为 0.5。当前目标行有黄色边框。旗手行显示旗帜图标并带橙色边框。
 
 ## 10. 设置（SavedVariables）
@@ -173,7 +177,7 @@ Retail 支持时改为 `## Interface: 16001, 120107`，不另建 `_Forever.toc`�
 ```lua
 NukeBoxDB = {
   version   = 1,
-  enemies   = { point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0 },
+  enemies   = { enabled = true, point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0 },
   allies    = { point = { "CENTER", "UIParent", "CENTER", -300, 0 }, scale = 1.0 },  -- 见 0003
   locked    = false,
   showCast  = true,
@@ -192,9 +196,10 @@ NukeBoxDB = {
 | 命令 | 作用 |
 | ---- | ---- |
 | `/nb` | 打印帮助 |
+| `/nb config` | 打开游戏内配置，见 [0005](0005-options-and-controls.md) |
 | `/nb lock` / `unlock` | 锁定 / 解锁拖动 |
 | `/nb scale <0.5-2>` | 缩放两个面板 |
-| `/nb test [10\|15\|40]` | 切换测试模式：假敌人 + 假队友，随机血量和施法 |
+| `/nb test [10\|15\|40]` | 切换测试模式：假敌人 + 假队友，模拟血量、施法、伤害和治疗 |
 | `/nb allies on\|off` | 队友面板开关，见 [0003](0003-bg-ally-frames.md) |
 | `/nb reset` | 重置位置和设置 |
 | `/nb markers ...` | 头顶职业标记，见 [0002](0002-bg-class-markers.md) §8 |
@@ -250,6 +255,9 @@ NukeBox/
 6. ~~专精列~~ → 取消（已定）。
 
 ## 14. 验收标准
+
+- 死亡、释放灵魂和复活期间，模拟空计分板、只返回己方以及部分行不可用，确认名单保留且仍可更新可读的数据。随后提供完整的双方计分板，确认真正离场的玩家被移除。离开战场后名单清空。死亡时客户端具体返回的快照 **[待验证]**。
+- 使用 `/nb test 40` 检查职业统计完整换行，首行不与表头重叠，伤害和治疗数值与列标题对齐。实战对照原生计分板，确认名单不变时两列仍刷新；秘密值期间的实际显示 **[待验证]**。
 
 1. 在战歌峡谷开局 10 秒内敌方名单完整（人数等于计分板上的敌方人数），职业和颜色正确；名字显示为完整的"名 姓"。
 2. 选中或者在姓名板上看到某个敌人后，该行血量条在 1 秒内开始跟随实际血量变化；离开视野后变暗。

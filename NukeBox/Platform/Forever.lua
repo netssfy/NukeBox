@@ -12,6 +12,7 @@ local UnitClassBase, UnitCanAttack, UnitGUID = UnitClassBase, UnitCanAttack, Uni
 local UnitHealth, UnitHealthMax, UnitHealthPercent = UnitHealth, UnitHealthMax, UnitHealthPercent
 local UnitCastingInfo, UnitChannelInfo = UnitCastingInfo, UnitChannelInfo
 local UnitIsConnected, UnitIsDeadOrGhost = UnitIsConnected, UnitIsDeadOrGhost
+local UnitIsGhost, GetAreaSpiritHealerTime = UnitIsGhost, GetAreaSpiritHealerTime
 local UnitCastingDuration, UnitChannelDuration = UnitCastingDuration, UnitChannelDuration
 local GetRaidTargetIndex, SetRaidTargetIconTexture = GetRaidTargetIndex, SetRaidTargetIconTexture
 local IsInInstance, GetInstanceInfo = IsInInstance, GetInstanceInfo
@@ -19,12 +20,26 @@ local IsInRaid, GetNumGroupMembers = IsInRaid, GetNumGroupMembers
 local GetNumBattlefieldScores, SetBattlefieldScoreFaction = GetNumBattlefieldScores, SetBattlefieldScoreFaction
 local RequestBattlefieldScoreData = RequestBattlefieldScoreData
 local C_PvP, C_NamePlate, C_ClassColor = C_PvP, C_NamePlate, C_ClassColor
+local C_Spell, C_SpellBook = C_Spell, C_SpellBook
+local C_Map, C_DeathInfo = C_Map, C_DeathInfo
+local C_AreaPoiInfo = C_AreaPoiInfo
 
 P.client = "forever"
 P.Supports.CarrierUnits = true
 P.Supports.CastDuration = UnitCastingDuration ~= nil and UnitChannelDuration ~= nil
 P.Supports.HealthPercentText = UnitHealthPercent ~= nil and CurveConstants ~= nil and CurveConstants.ScaleTo100 ~= nil
 P.Supports.FriendlyNameplates = true -- flipped to false at runtime by Markers
+P.Supports.BattlefieldMap = type(BattlefieldMap_ToggleUI) == "function"
+P.Supports.ScoreTotals = C_PvP ~= nil and C_PvP.GetScoreInfo ~= nil
+P.Supports.GraveyardTimer = type(GetAreaSpiritHealerTime) == "function"
+  and type(UnitIsGhost) == "function" and C_PvP ~= nil and type(C_PvP.IsMatchComplete) == "function"
+P.GraveyardRangeEvents = {
+  enter = "AREA_SPIRIT_HEALER_IN_RANGE",
+  leave = "AREA_SPIRIT_HEALER_OUT_OF_RANGE",
+}
+P.Supports.AlteracTimers = C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIForMap
+  and C_AreaPoiInfo.GetAreaPOIInfo and C_AreaPoiInfo.GetAreaPOISecondsLeft and true or false
+P.AlteracObjectiveEvent = "AREA_POIS_UPDATED"
 P.NameplateCVars = { enemies = "nameplateShowEnemies", allies = "nameplateShowFriendlyPlayers" }
 -- arena1 = Horde-team carrier, arena2 = Alliance-team carrier (BGEFixed ObjectiveAndRespawn.lua 212-213).
 P.CarrierUnits = { "arena1", "arena2" }
@@ -32,6 +47,88 @@ P.CarrierUnits = { "arena1", "arena2" }
 local function plain(v)
   if issecretvalue and issecretvalue(v) then return nil end
   return v
+end
+
+function P.IsBattlefieldMapShown()
+  return BattlefieldMapFrame ~= nil and BattlefieldMapFrame:IsShown()
+end
+
+function P.ToggleBattlefieldMap()
+  BattlefieldMap_ToggleUI()
+end
+
+function P.ObserveBattlefieldMap(onChange)
+  local function HookMap()
+    BattlefieldMapFrame:HookScript("OnShow", onChange)
+    BattlefieldMapFrame:HookScript("OnHide", onChange)
+  end
+  if BattlefieldMapFrame then
+    HookMap()
+    return
+  end
+  local listener = CreateFrame("Frame")
+  listener:RegisterEvent("ADDON_LOADED")
+  listener:SetScript("OnEvent", function(self, _, name)
+    if name == "Blizzard_BattlefieldMap" and BattlefieldMapFrame then
+      self:UnregisterEvent("ADDON_LOADED")
+      HookMap()
+      onChange()
+    end
+  end)
+end
+
+P.Supports.KeyCooldowns = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetBaseSpell
+  and C_Spell.GetOverrideSpell and C_Spell.IsSpellPassive and C_Spell.GetSpellCooldownDuration
+  and C_Spell.GetSpellCharges and C_Spell.GetSpellChargeDuration
+  and C_SpellBook and C_SpellBook.IsSpellKnown and true or false
+P.KeyCooldownEvents = {
+  rebuild = { "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" },
+  update = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES" },
+}
+
+local characterKey
+function P.CharacterKey()
+  characterKey = characterKey or plain(UnitGUID("player"))
+  return characterKey
+end
+
+function P.KeySpellInfo(id)
+  local castID = plain(C_Spell.GetOverrideSpell(id)) or id
+  local info = plain(C_Spell.GetSpellInfo(castID))
+  if not info then return end
+  local known = plain(C_SpellBook.IsSpellKnown(castID))
+  local passive = plain(C_Spell.IsSpellPassive(castID))
+  return plain(info.name), plain(info.iconID), known and passive == false and castID or nil
+end
+
+function P.ResolveKeySpell(input)
+  local info = plain(C_Spell.GetSpellInfo(input))
+  local id = info and plain(info.spellID)
+  if not id then return nil end
+  id = plain(C_Spell.GetBaseSpell(id)) or id
+  local _, _, castID = P.KeySpellInfo(id)
+  if castID then return id end
+end
+
+function P.SetKeySpellCooldown(widget, castID)
+  local duration
+  local rawCharges = C_Spell.GetSpellCharges(castID)
+  if issecretvalue and issecretvalue(rawCharges) then
+    duration = C_Spell.GetSpellChargeDuration(castID)
+  elseif rawCharges then
+    local charges = plain(rawCharges.currentCharges)
+    if charges and charges > 0 then
+      widget:Clear()
+      return
+    end
+    duration = C_Spell.GetSpellChargeDuration(castID)
+  end
+  if not duration then duration = C_Spell.GetSpellCooldownDuration(castID, true) end
+  if duration then
+    widget:SetCooldownFromDurationObject(duration, true)
+  else
+    widget:Clear()
+  end
 end
 
 -- Forever names are "First<SEP>Surname" without realms (BGEFixed Main.lua 66-68, 158-190).
@@ -84,6 +181,93 @@ function P.IsMatchComplete()
   return C_PvP.IsMatchComplete()
 end
 
+local ALTERAC_INSTANCE_MAP, ALTERAC_UI_MAP = 30, 1459
+-- The contested POI icons distinguish the attacking factions.
+local ALTERAC_ATTACKERS = { [4] = "alliance", [9] = "alliance", [12] = "horde", [14] = "horde" }
+
+function P.IsAlteracMatchActive()
+  return P.IsInBattleground() and plain(select(8, GetInstanceInfo())) == ALTERAC_INSTANCE_MAP
+    and not P.IsMatchComplete()
+end
+
+function P.ReadAlteracObjectives()
+  local ids = plain(C_AreaPoiInfo.GetAreaPOIForMap(ALTERAC_UI_MAP))
+  if type(ids) ~= "table" or #ids == 0 then return nil end
+
+  local objectives = {}
+  for _, rawID in ipairs(ids) do
+    local id = plain(rawID)
+    local poi = id and plain(C_AreaPoiInfo.GetAreaPOIInfo(ALTERAC_UI_MAP, id))
+    local name = poi and plain(poi.name)
+    if type(name) == "string" and name ~= "" then
+      local texture = plain(poi.textureIndex)
+      local attacker = ALTERAC_ATTACKERS[texture]
+      local seconds = plain(C_AreaPoiInfo.GetAreaPOISecondsLeft(id))
+      if type(seconds) ~= "number" or seconds <= 0 then seconds = nil end
+      local previous = objectives[name]
+      if seconds or (attacker and not (previous and previous.seconds)) or not previous then
+        objectives[name] = { contested = attacker ~= nil or seconds ~= nil, attacker = attacker, seconds = seconds }
+      end
+    end
+  end
+  if next(objectives) then return objectives end
+end
+
+function P.CanShowGraveyardTimer()
+  return P.IsInBattleground() and plain(UnitIsGhost("player")) == true and not P.IsMatchComplete()
+end
+
+function P.GraveyardSeconds()
+  local seconds = plain(GetAreaSpiritHealerTime())
+  if type(seconds) == "number" and seconds > 0 then return seconds end
+end
+
+local function MapCoordinates(position)
+  position = plain(position)
+  if not position then return end
+  local x, y = position:GetXY()
+  x, y = plain(x), plain(y)
+  if type(x) == "number" and type(y) == "number"
+    and x >= 0 and x <= 1 and y >= 0 and y <= 1 and (x ~= 0 or y ~= 0) then
+    return x, y
+  end
+end
+
+function P.GraveyardName()
+  if not (C_DeathInfo and C_DeathInfo.GetGraveyardsForMap and C_Map
+    and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition and C_Map.GetMapWorldSize) then return end
+
+  local mapID = plain(C_Map.GetBestMapForUnit("player"))
+  if type(mapID) ~= "number" or mapID <= 0 then return end
+  local x, y = MapCoordinates(C_Map.GetPlayerMapPosition(mapID, "player"))
+  if not x then return end
+  local width, height = C_Map.GetMapWorldSize(mapID)
+  width, height = plain(width), plain(height)
+  if type(width) ~= "number" or width <= 0 or type(height) ~= "number" or height <= 0 then return end
+  local graveyards = plain(C_DeathInfo.GetGraveyardsForMap(mapID))
+  if not graveyards then return end
+
+  local nearest, secondNearest = math.huge, math.huge
+  local name
+  for _, graveyard in ipairs(graveyards) do
+    local gx, gy = MapCoordinates(graveyard.position)
+    if gx then
+      local dx, dy = (gx - x) * width, (gy - y) * height
+      local distanceSquared = dx * dx + dy * dy
+      if distanceSquared < nearest then
+        secondNearest, nearest = nearest, distanceSquared
+        name = plain(graveyard.name)
+      elseif distanceSquared < secondNearest then
+        secondNearest = distanceSquared
+      end
+    end
+  end
+  if nearest <= 60 * 60 and secondNearest > (math.sqrt(nearest) + 15) ^ 2
+    and type(name) == "string" and name ~= "" then
+    return name
+  end
+end
+
 -- "offline" | "dead" | nil; unknown (secret) counts as alive.
 function P.UnitStatus(unit)
   if plain(UnitIsConnected(unit)) == false then return "offline" end
@@ -125,6 +309,13 @@ local function ResolveAllyFaction()
   return nil
 end
 
+local function ScoreText(value)
+  if (issecretvalue and issecretvalue(value)) or type(value) == "number" then
+    return format("%d", value)
+  end
+  return "—"
+end
+
 function P.ReadScoreboard()
   if reasserting then return nil end
   if scoreFaction ~= ALL_TEAMS and not ScoreboardShown() then
@@ -138,24 +329,30 @@ function P.ReadScoreboard()
   if allyFaction == nil then allyFaction = ResolveAllyFaction() end
   if allyFaction == nil then return nil end
 
+  local count = GetNumBattlefieldScores()
   local out = {}
-  for i = 1, GetNumBattlefieldScores() do
+  local hasAlly, hasEnemy = false, false
+  for i = 1, count do
     local row = C_PvP.GetScoreInfo(i)
     if row then
       local name = plain(row.name)
       local classToken = plain(row.classToken)
       local faction = plain(row.faction)
       if type(name) == "string" and name ~= "" and type(classToken) == "string" and faction ~= nil then
+        local isEnemy = faction ~= allyFaction
+        if isEnemy then hasEnemy = true else hasAlly = true end
         out[#out + 1] = {
           key = name,
           displayName = name,
           classToken = classToken,
-          isEnemy = faction ~= allyFaction,
+          isEnemy = isEnemy,
+          damageText = ScoreText(row.damageDone),
+          healingText = ScoreText(row.healingDone),
         }
       end
     end
   end
-  return out
+  return out, #out == count and hasAlly and hasEnemy
 end
 
 -- Click macros --------------------------------------------------------------

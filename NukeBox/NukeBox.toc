@@ -14,4 +14,9 @@ UI/Elements.lua
 UI/Allies.lua
 UI/Markers.lua
 UI/TestMode.lua
+UI/KeyCooldowns.lua
+UI/Options.lua
+UI/Graveyard.lua
+UI/AlteracTimers.lua
+UI/Controls.lua
 Core.lua

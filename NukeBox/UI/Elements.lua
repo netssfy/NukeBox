@@ -98,11 +98,25 @@ function ns.Row_UpdateState(row)
   end
 end
 
+function ns.Row_UpdateScore(row)
+  if not row.damage or not row.rec then return end
+  local rec = row.rec
+  local scored = rec.test and rec or ns.players[rec.key]
+  if scored then
+    row.damage:SetText(scored.damageText)
+    row.healing:SetText(scored.healingText)
+  else
+    row.damage:SetText("—")
+    row.healing:SetText("—")
+  end
+end
+
 function ns.Row_Refresh(row)
   local rec = row.rec
   if not rec then return end
   SetClassVisuals(row, rec)
   row.nameText:SetText(rec.name)
+  ns.Row_UpdateScore(row)
   if rec.test then
     ns.TestMode_FillRow(row)
   else

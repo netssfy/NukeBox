@@ -22,7 +22,7 @@ end
 
 -- Returns true when the enemy list (membership or order) changed.
 function ns.Roster_Refresh()
-  local rows = P.ReadScoreboard()
+  local rows, canPrune = P.ReadScoreboard()
   if not rows then return false end
 
   generation = generation + 1
@@ -40,14 +40,18 @@ function ns.Roster_Refresh()
     rec.name = r.displayName
     rec.classToken = r.classToken
     rec.isEnemy = r.isEnemy
+    rec.damageText = r.damageText
+    rec.healingText = r.healingText
     rec.seen = generation
   end
 
-  for key, rec in pairs(ns.players) do
-    if rec.seen ~= generation then
-      ns.Units_Forget(rec)
-      ns.players[key] = nil
-      changed = true
+  if canPrune then
+    for key, rec in pairs(ns.players) do
+      if rec.seen ~= generation then
+        ns.Units_Forget(rec)
+        ns.players[key] = nil
+        changed = true
+      end
     end
   end
 

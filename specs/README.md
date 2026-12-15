@@ -7,6 +7,7 @@
 
 ## 约定
 
+- 每次更新都要同步维护对应的 spec，先写或更新 spec，再改代码。已有功能的变更补到原 spec；独立功能或跨模块的共用功能使用新编号，并更新索引。
 - 功能 spec 文件名：`NNNN-<短名>.md`，从 `0001` 起编号递增，不复用。
 - 平台文档文件名：`platform/<客户端>.md`，用小写短名，例如 `forever.md`、`retail-midnight.md`，不编号。
 - 功能 spec 包含：背景、范围（做 / 不做）、功能需求、技术设计、验证方式、未决问题。
@@ -21,6 +22,10 @@
 | 0001 | [战场敌方名单面板](0001-bg-enemy-frames.md) | `NukeBox/` | Draft |
 | 0002 | [战场头顶职业标记](0002-bg-class-markers.md) | `NukeBox/` | Draft |
 | 0003 | [战场队友面板](0003-bg-ally-frames.md) | `NukeBox/` | Draft |
+| 0004 | [关键技能冷却提示](0004-key-cooldowns.md) | `NukeBox/` | Implemented |
+| 0005 | [游戏内配置与快捷控制条](0005-options-and-controls.md) | `NukeBox/` | Implemented |
+| 0006 | [战场墓地复活倒计时](0006-graveyard-respawn.md) | `NukeBox/` | Implemented |
+| 0007 | [奥特兰克山谷目标倒计时](0007-alterac-objective-timers.md) | `NukeBox/` | Implemented |
 
 ## 平台文档
 
