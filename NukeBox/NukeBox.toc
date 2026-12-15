@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: NukeBox
+## Notes: Battleground enemy/ally panels and class markers
+## Version: 0.1.0
+## SavedVariables: NukeBoxDB
+
+Platform/Platform.lua
+Platform/Forever.lua
+Logic/Roster.lua
+Logic/Units.lua
+Logic/NameplateCVars.lua
+UI/Frames.lua
+UI/Elements.lua
+UI/Allies.lua
+UI/Markers.lua
+UI/TestMode.lua
+Core.lua

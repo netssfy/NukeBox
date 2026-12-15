@@ -1,2 +1,74 @@
 # NukeBox
 PvP Addons for World of Warcraft
+
+战场插件：敌方名单面板、队友面板、姓名板职业标记。当前支持 WoW Forever（Interface 16001）。
+
+## 安装
+
+插件目录是仓库里的 `NukeBox/`，需要放到游戏的 `_forever_\Interface\AddOns\` 下，最终路径为 `...\AddOns\NukeBox\NukeBox.toc`。
+
+下面把 `<WoW>` 换成你的游戏安装目录（战网默认：Windows `C:\Program Files (x86)\World of Warcraft`，macOS `/Applications/World of Warcraft`）。
+
+### Windows
+
+开发时推荐用目录联接（junction），改完代码 `/reload` 即生效，不需要管理员权限。在**命令提示符（cmd）**里执行：
+
+```bat
+mklink /J "<WoW>\_forever_\Interface\AddOns\NukeBox" "<仓库路径>\NukeBox"
+```
+
+或在 **PowerShell** 里执行：
+
+```powershell
+New-Item -ItemType Junction -Path "<WoW>\_forever_\Interface\AddOns\NukeBox" -Target "<仓库路径>\NukeBox"
+```
+
+不想用联接的话，直接把 `NukeBox` 文件夹复制到 `<WoW>\_forever_\Interface\AddOns\`，每次改代码后重新复制。
+
+如果 `AddOns` 文件夹不存在，先手动创建。
+
+### macOS
+
+```sh
+ln -s "$PWD/NukeBox" "<WoW>/_forever_/Interface/AddOns/NukeBox"
+```
+
+在仓库根目录执行。
+
+## 测试
+
+1. 打开 Lua 报错显示（或安装 BugSack）：
+   ```
+   /console scriptErrors 1
+   ```
+2. 角色选择界面左下角「插件」里确认 NukeBox 已勾选，进游戏后 `/reload`。
+3. 战场外用假数据测面板：
+   - `/nb test`：10 人
+   - `/nb test 15`：15 人
+   - `/nb test 40`：40 人（16 人及以上进入紧凑模式）
+   - 再输 `/nb test` 关闭
+4. 战场外测姓名板职业标记：先打开姓名板（默认 V 键），再 `/nb markers test`，附近玩家头顶会出现职业图标；再输一次关闭。
+5. 模拟战场里的插件限制（受保护值等），测完改回 `0`：
+   ```
+   /console addonPvPMatchRestrictionsForced 1
+   /console addonCombatRestrictionsForced 1
+   ```
+6. 进真实战场验证：敌方名单从计分板读取，进场后几秒内出现；点击行选中敌人，右键设为焦点。
+
+## 命令
+
+| 命令 | 作用 |
+| ---- | ---- |
+| `/nb` | 显示帮助 |
+| `/nb lock` / `/nb unlock` | 锁定 / 解锁面板拖动（拖表头移动） |
+| `/nb scale <0.5-2>` | 缩放两个面板 |
+| `/nb test [10\|15\|40]` | 测试模式 |
+| `/nb allies on\|off` | 开关队友面板 |
+| `/nb reset` | 重置位置和设置 |
+| `/nb markers` | 开关职业标记 |
+| `/nb markers enemy` / `ally` | 分别开关敌方 / 友方标记 |
+| `/nb markers size <16-64>` | 标记大小 |
+| `/nb markers cvars on\|off` | 进战场时是否自动打开姓名板 |
+| `/nb markers test` | 战场外测试标记 |
+
+战斗中修改布局类设置会在脱战后生效。
