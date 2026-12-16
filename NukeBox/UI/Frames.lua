@@ -5,13 +5,14 @@ local InCombatLockdown = InCombatLockdown
 local UIParent = UIParent
 
 local BAR_TEXTURE = "Interface\\TargetingFrame\\UI-StatusBar"
-local WIDTH = 200
+local WIDTH = 148
+local COLUMN_GAP = 3
 local ROW_H, ROW_H_COMPACT = 24, 14
 local CAST_H = 8
 local HEADER_H = 16
 local HEADER_PAD_X, HEADER_PAD_Y = 4, 2
-local SCORE_WIDTH = 72
-local PANEL_WIDTH = ns.Platform.Supports.ScoreTotals and WIDTH + 2 * SCORE_WIDTH or WIDTH
+local SCORE_WIDTH = 46
+local CELL_WIDTH = ns.Platform.Supports.ScoreTotals and WIDTH + 2 * SCORE_WIDTH or WIDTH
 
 ns.panels = {}
 ns.pendingLayout = false
@@ -39,13 +40,13 @@ function ns.SetBorderShown(border, shown)
   for i = 1, 4 do border[i]:SetShown(shown) end
 end
 
-local function ScoreColumn(parent, column, r, g, b, caption)
+local function ScoreColumn(parent, column, r, g, b, caption, offset)
   local text = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   text:SetWidth(SCORE_WIDTH - 8)
   text:SetJustifyH("RIGHT")
   text:SetWordWrap(false)
   text:SetTextColor(r, g, b)
-  local x = WIDTH + column * SCORE_WIDTH - 5
+  local x = (offset or 0) + WIDTH + column * SCORE_WIDTH - 4
   if caption then
     text:SetPoint("TOPRIGHT", parent, "TOPLEFT", x, -HEADER_PAD_Y)
     text:SetText(caption)
@@ -60,7 +61,7 @@ end
 local function CreateRow(panel, index)
   local row = CreateFrame("Button", nil, panel.frame, "SecureActionButtonTemplate")
   row:RegisterForClicks(GetCVarBool("ActionButtonUseKeyDown") and "AnyDown" or "AnyUp")
-  row:SetSize(PANEL_WIDTH, ROW_H)
+  row:SetSize(CELL_WIDTH, ROW_H)
   row.index = index
   row.panel = panel
 
@@ -99,6 +100,7 @@ local function CreateRow(panel, index)
   name:SetPoint("RIGHT", -52, 0)
   name:SetJustifyH("LEFT")
   name:SetWordWrap(false)
+  name:SetMaxLines(1)
   name:SetShadowOffset(1, -1)
   row.nameText = name
 
@@ -130,13 +132,13 @@ local function CreateRow(panel, index)
   castBg:SetAllPoints()
   castBg:SetColorTexture(0, 0, 0, 0.6)
   local castText = cast:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  castText:SetPoint("LEFT", 2, 0)
+  castText:SetPoint("LEFT", CAST_H + 2, 0)
   castText:SetPoint("RIGHT", -2, 0)
   castText:SetJustifyH("LEFT")
   castText:SetWordWrap(false)
   local castIcon = cast:CreateTexture(nil, "OVERLAY")
   castIcon:SetSize(CAST_H, CAST_H)
-  castIcon:SetPoint("RIGHT", cast, "LEFT", 0, 0)
+  castIcon:SetPoint("LEFT", cast, "LEFT", 0, 0)
   cast.text, cast.icon = castText, castIcon
   cast:Hide()
   row.cast = cast
@@ -159,18 +161,19 @@ local function SavePosition(panel)
   panel.db.point = { point, "UIParent", relPoint, x, y }
 end
 
-local function RestorePosition(panel)
+local function ApplyPresentation(panel)
   local p = panel.db.point
   panel.frame:ClearAllPoints()
   panel.frame:SetPoint(p[1], UIParent, p[3], p[4], p[5])
   panel.frame:SetScale(panel.db.scale or 1)
+  panel.frame:SetAlpha(panel.db.opacity / 100)
 end
 
 -- kind: "enemies" | "allies"; title: header prefix.
 function ns.Panel_Create(kind, title)
   local panel = { kind = kind, title = title, rows = {}, list = {}, db = NukeBoxDB[kind] }
   local f = CreateFrame("Frame", "NukeBox" .. kind .. "Panel", UIParent)
-  f:SetSize(PANEL_WIDTH, HEADER_H)
+  f:SetSize(CELL_WIDTH, HEADER_H)
   f:SetClampedToScreen(true)
   f:SetMovable(true)
   f:Hide()
@@ -203,9 +206,13 @@ function ns.Panel_Create(kind, title)
   if ns.Platform.Supports.ScoreTotals then
     ScoreColumn(header, 1, 1, 0.75, 0.42, "伤害")
     ScoreColumn(header, 2, 0.55, 1, 0.67, "治疗")
+    panel.secondDamage = ScoreColumn(header, 1, 1, 0.75, 0.42, "伤害", CELL_WIDTH + COLUMN_GAP)
+    panel.secondHealing = ScoreColumn(header, 2, 0.55, 1, 0.67, "治疗", CELL_WIDTH + COLUMN_GAP)
+    panel.secondDamage:Hide()
+    panel.secondHealing:Hide()
   end
 
-  RestorePosition(panel)
+  ApplyPresentation(panel)
   ns.panels[kind] = panel
   return panel
 end
@@ -228,24 +235,32 @@ end
 
 -- Secure part: positions, visibility, click attributes. Out of combat only.
 local function ApplySecure(panel)
+  local config = ns.CurrentBattlegroundSettings()
+  local twoColumns = config and config.twoColumns == true
+  local columns = twoColumns and 2 or 1
+  panel.frame:SetWidth(columns * CELL_WIDTH + (columns - 1) * COLUMN_GAP)
+  if panel.secondDamage then
+    panel.secondDamage:SetShown(twoColumns == true)
+    panel.secondHealing:SetShown(twoColumns == true)
+  end
   local compact = IsCompact(panel)
   local h = RowHeight(panel, compact)
   local list = panel.list
-  local prev = panel.header
   for i, row in ipairs(panel.rows) do
     local rec = list[i]
     if rec then
       row:SetHeight(h)
       row:ClearAllPoints()
-      row:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -1)
-      prev = row
+      local column = (i - 1) % columns
+      local line = math.floor((i - 1) / columns)
+      row:SetPoint("TOPLEFT", panel.header, "BOTTOMLEFT", column * (CELL_WIDTH + COLUMN_GAP), -1 - line * (h + 1))
       if panel.Configure then panel.Configure(row, rec) end
       row:Show()
     else
       row:Hide()
     end
   end
-  panel.frame:SetHeight(panel.header:GetHeight() + #list * (h + 1))
+  panel.frame:SetHeight(panel.header:GetHeight() + math.ceil(#list / columns) * (h + 1))
 end
 
 function ns.Panel_SetList(panel, list)
@@ -297,7 +312,7 @@ function ns.Panel_ApplySettings(panel)
     return
   end
   panel.pendingPosition = nil
-  RestorePosition(panel)
+  ApplyPresentation(panel)
   ApplySecure(panel)
 end
 
@@ -306,7 +321,7 @@ function ns.Panels_OnRegenEnabled()
   ns.pendingLayout = false
   for _, panel in pairs(ns.panels) do
     if panel.pendingPosition then
-      RestorePosition(panel)
+      ApplyPresentation(panel)
       panel.pendingPosition = nil
     end
     if panel.wantShown ~= nil then ns.Panel_SetShown(panel, panel.wantShown) end

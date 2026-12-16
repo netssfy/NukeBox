@@ -216,6 +216,22 @@ local function CreateKeyCooldownsPage()
   return page
 end
 
+local function AddBattlegroundPages()
+  for _, battleground in ipairs(ns.Platform.Battlegrounds or {}) do
+    local function DB() return NukeBoxDB.battlegrounds[battleground.key] end
+    local page = Page("NukeBox · " .. battleground.label, "显示选项与对应的全局开关同时生效。")
+    Check(page, "显示敌方面板", DB, "enemies", ns.Settings_ApplyPanels)
+    Check(page, "显示队友面板", DB, "allies", ns.Settings_ApplyPanels)
+    if battleground.duration and ns.Platform.Supports.ObjectiveTimers then
+      Check(page, "显示资源争夺倒计时", DB, "objectives", ns.ObjectiveTimers_ApplyVisibility)
+    end
+    if DB().twoColumns ~= nil then
+      Check(page, "名单显示两列", DB, "twoColumns", ns.Settings_ApplyPanels)
+    end
+    Settings.RegisterCanvasLayoutSubcategory(category, page, battleground.label)
+  end
+end
+
 function ns.Options_Init()
   local function DB() return NukeBoxDB end
   local function Enemies() return NukeBoxDB.enemies end
@@ -230,6 +246,8 @@ function ns.Options_Init()
   Check(page, "显示敌方施法条", DB, "showCast", panels)
   Number(page, "敌方面板缩放", Enemies, "scale", panels, 0.5, 2)
   Number(page, "队友面板缩放", Allies, "scale", panels, 0.5, 2)
+  Number(page, "敌方面板不透明度 (%)", Enemies, "opacity", panels, 0, 100, true)
+  Number(page, "队友面板不透明度 (%)", Allies, "opacity", panels, 0, 100, true)
   Number(page, "紧凑模式起始人数", DB, "compactAt", panels, 1, 41, true)
   local reset = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
   reset:SetSize(160, 26)
@@ -238,6 +256,7 @@ function ns.Options_Init()
   reset:SetScript("OnClick", ns.Settings_Reset)
   category = Settings.RegisterCanvasLayoutCategory(page, addonName)
   Settings.RegisterAddOnCategory(category)
+  AddBattlegroundPages()
 
   page = Page("NukeBox · 职业标记", "输入后按回车保存。自动开启的姓名板会在离开战场时恢复。")
   Check(page, "启用职业标记", Markers, "enabled", ns.Settings_ApplyMarkers)

@@ -34,12 +34,12 @@ function ns.Roster_Refresh()
       rec = { key = r.key, units = {} }
       ns.players[r.key] = rec
       changed = true
-    elseif rec.classToken ~= r.classToken or rec.isEnemy ~= r.isEnemy then
+    elseif rec.classToken ~= r.classToken or (r.isEnemy ~= nil and rec.isEnemy ~= r.isEnemy) then
       changed = true
     end
     rec.name = r.displayName
     rec.classToken = r.classToken
-    rec.isEnemy = r.isEnemy
+    if r.isEnemy ~= nil then rec.isEnemy = r.isEnemy end
     rec.damageText = r.damageText
     rec.healingText = r.healingText
     rec.seen = generation

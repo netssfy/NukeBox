@@ -23,7 +23,7 @@
 
 1. 敌方名单面板，覆盖 Forever 全部 4 个战场：战歌峡谷 10v10、阿拉希盆地 15v15、黑矛群岛 15v15、奥特兰克山谷 40v40。
 2. 每行左侧为职业色血量条、名字、职业图标、旗手和团队标记，右侧为本场累计伤害和治疗；外侧有细黑边框。
-3. 血量条在单位绑定时实时更新，未绑定时显示上次值并变暗。
+3. 血量条在单位绑定时实时更新，未绑定时显示上次值。
 4. 已绑定单位的施法条。
 5. 点击行：左键选中，右键设焦点。
 6. 高亮"我当前的目标"。
@@ -81,11 +81,12 @@ ns.order = { nameKey, ... }      -- 按 classToken、name 排序
 1. 启用后调用 `SetBattlefieldScoreFaction(-1)`（看到双方），然后 `RequestBattlefieldScoreData()`。
 2. 在 `C_Timer.NewTicker(5, RequestBattlefieldScoreData)` 维持刷新。
 3. `UPDATE_BATTLEFIELD_SCORE`：
-   - 确定己方阵营：pcall 调用 `C_PvP.GetScoreInfoByPlayerGuid(UnitGUID("player"))`，并检查它的 `faction` / `name` 非秘密；结果缓存到本场结束。
+   - 优先用本人的完整名字匹配计分板行，读取该行的阵营；找不到本人时，在战场内使用原生计分板所用的 `GetBattlefieldArenaFaction()`。不依赖玩家 GUID 或队友佐证。
    - 遍历 `1..GetNumBattlefieldScores()`，按字段名读取 `name` / `classToken` / `faction` / `damageDone` / `healingDone`。不要用 `pairs`。
    - `faction ~= myFaction` 的玩家视为敌人。
    - 名单发生变化时重排，并请求重建行（见 §8 战斗锁）。
    - 名单成员和顺序没有变化时也刷新伤害和治疗文字，不重建行。
+   - 阵营暂不可用时仍读取伤害和治疗，供友方按完整名字匹配。待阵营可用后再生成敌方名单。没有敌方记录时隐藏敌方面板。
 4. 重入保护：`SetBattlefieldScoreFaction` 会同步触发 `UPDATE_BATTLEFIELD_SCORE`，需要加一个标志位来防止递归。
 5. Forever 平台层只有在本轮所有计分板行都成功解析并包含双方阵营时，才允许名单删除缺席记录。死亡、释放灵魂和等待复活期间的空或不完整数据不会清空名单。
 
@@ -124,9 +125,9 @@ record = ns.players[key]
 | ---- | -------- | -------- | ---------- |
 | 职业图标 / 颜色 | `classToken` → `C_ClassColor.GetClassColor`、职业图标图集 | 名单刷新 | `classToken` 是秘密值时用灰色和问号 |
 | 名字 | `name`（Forever 显示完整"名 姓"；Retail 去掉服务器后缀） | 名单刷新 | 非秘密 |
-| 累计伤害、治疗 | [计分板](https://warcraft.wiki.gg/wiki/Struct_PVPScoreInfo)的 `damageDone`、`healingDone` | `UPDATE_BATTLEFIELD_SCORE` | 平台层格式化为整数文本，UI 直接传给 `FontString:SetText`。不可用时显示 `—`。不参与排序、比较或计算 |
+| 累计伤害、治疗 | [计分板](https://warcraft.wiki.gg/wiki/Struct_PVPScoreInfo)的 `damageDone`、`healingDone` | `UPDATE_BATTLEFIELD_SCORE` | 秘密数值使用原生计分板同款 `AbbreviateNumbers(value)`，输出直接传给 `FontString:SetText`。普通数值保留 `k` 等缩写。客户端未提供字段时显示 `—` |
 | 血量条 | `UnitHealthMax(unit)` → `SetMinMaxValues(0, max)`；`UnitHealth(unit)` → `SetValue` | `UNIT_HEALTH`、`UNIT_MAXHEALTH`（只处理已绑定 token） | 原样传给控件，不计算百分比；百分比文本用 `UnitHealthPercent(unit, true, CurveConstants.ScaleTo100)` 加 `string.format` |
-| 未绑定状态 | — | 解绑时 | 保留上次的值，整行 alpha 设为 0.5 |
+| 未绑定状态 | — | 解绑时 | 保留上次的值，行的透明度由面板设置决定 |
 | 施法条 | `UnitCastingInfo` / `UnitChannelInfo`（图标、名字），`UnitCastingDuration` / `UnitChannelDuration` → `SetTimerDuration` | `UNIT_SPELLCAST_START` / `_STOP` / `_FAILED` / `_INTERRUPTED` / `_CHANNEL_START` / `_CHANNEL_STOP`（只处理已绑定 token） | 只显示 |
 | 饰品冷却 | v1 不做，见 §2 | — | — |
 | 旗手标记 | `ARENA_OPPONENT_UPDATE` + 扫描 `arena1..2`（`UnitExists`）；arena1 = 部落旗手、arena2 = 联盟旗手（BGEFixed `ObjectiveAndRespawn.lua` 212–213） | 同左；`reason == "cleared"` 时解绑 | v1 不解析 `CHAT_MSG_BG_SYSTEM_*`（依赖本地化文本） |
@@ -157,10 +158,10 @@ v1 不估算饰品冷却：BGEFixed 的估算冷却只靠"有人用了饰品"这
 │      ▓▓▓▓ 变形术                   │        │        │
 ```
 
-- 血量和名字区域宽 200px。平台报告 `Supports.ScoreTotals` 时，右侧附加两个 72px 数据列。整块面板可通过 `scale` 缩放。
+- 所有战场默认单列。奥山配置页可切换双列，已有的选择继续有效。双列时每排有两个独立可点击的玩家格，奇数时最后一排只占左格。普通和紧凑模式共用列数设置。血量和名字区域宽 148px。名字超出可用宽度时截断显示，选中与设焦点仍使用完整名字。支持计分板数据时，每格右侧显示伤害和治疗缩写，例如 `3k`、`20k`。秘密数值交由客户端格式化。整块面板可通过 `scale` 缩放。
 - 表头根据职业统计调整行数和高度。战斗中沿用已有高度，必要时暂时截断统计，脱战后重新计算。
 - 敌人数达到 `compactAt`（默认 16）时启用紧凑模式，行高 14px，隐藏职业图标、施法条和血量百分比，保留伤害和治疗列。
-- 未绑定行的 alpha 为 0.5。当前目标行有黄色边框。旗手行显示旗帜图标并带橙色边框。
+- 敵方面板不透明度默认 80%，可在详细配置中独立调整。当前目标行有黄色边框。旗手行显示旗帜图标并带橙色边框。
 
 ## 10. 设置（SavedVariables）
 
@@ -177,7 +178,7 @@ Retail 支持时改为 `## Interface: 16001, 120107`，不另建 `_Forever.toc`�
 ```lua
 NukeBoxDB = {
   version   = 1,
-  enemies   = { enabled = true, point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0 },
+  enemies   = { enabled = true, point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0, opacity = 80 },
   allies    = { point = { "CENTER", "UIParent", "CENTER", -300, 0 }, scale = 1.0 },  -- 见 0003
   locked    = false,
   showCast  = true,
@@ -256,17 +257,19 @@ NukeBox/
 
 ## 14. 验收标准
 
+- 模拟本人 GUID 不可读、阵营暂不可用及阵营恢复，核对友方数据独立更新、敌方仅在有记录时显示。实战中对照原生计分板的伤害和治疗字段 **[待验证]**。
+
 - 死亡、释放灵魂和复活期间，模拟空计分板、只返回己方以及部分行不可用，确认名单保留且仍可更新可读的数据。随后提供完整的双方计分板，确认真正离场的玩家被移除。离开战场后名单清空。死亡时客户端具体返回的快照 **[待验证]**。
 - 使用 `/nb test 40` 检查职业统计完整换行，首行不与表头重叠，伤害和治疗数值与列标题对齐。实战对照原生计分板，确认名单不变时两列仍刷新；秘密值期间的实际显示 **[待验证]**。
 
 1. 在战歌峡谷开局 10 秒内敌方名单完整（人数等于计分板上的敌方人数），职业和颜色正确；名字显示为完整的"名 姓"。
-2. 选中或者在姓名板上看到某个敌人后，该行血量条在 1 秒内开始跟随实际血量变化；离开视野后变暗。
+2. 选中或者在姓名板上看到某个敌人后，该行血量条在 1 秒内开始跟随实际血量变化；离开视野后保留上次血量。
 3. 敌方旗手拿旗后，该行出现旗手标记，并且持续更新血量。
 4. 左键点击行能选中对应的敌人；右键能设焦点，并保持原来的目标。
 5. 战斗中有人加入或退出时不报 Lua 错误，脱战后布局修正。
 6. 整场比赛 BugSack 中没有本插件的错误，尤其是 "attempt to compare a secret value" 这一类。
 7. `/reload` 之后名单能恢复。
-8. 测试模式能在主城显示 40 行并且可以拖动。
+8. 用 40 人测试模式预览奥山默认单列并切换双列，用 10 和 15 人模式验证单列。调节双方不透明度并重载，确认绑定和未绑定的敌人使用同一面板设置。实战检查列数切换、两列独立点击和计分数据 **[待验证]**。
 9. 插件在 `_forever_/Interface/AddOns/` 下被 Forever 客户端识别为兼容版本（插件列表里不显示"过期"）。
 
 ## 15. 测试计划

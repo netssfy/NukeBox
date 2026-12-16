@@ -41,7 +41,7 @@ P.GraveyardRangeEvents = {
 P.Supports.ObjectiveTimers = C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIForMap
   and C_AreaPoiInfo.GetAreaPOIInfo and C_AreaPoiInfo.GetAreaPOISecondsLeft and true or false
 P.ObjectiveUpdateEvent = "AREA_POIS_UPDATED"
-P.Supports.ObjectiveRaidChat = C_ChatInfo ~= nil and type(C_ChatInfo.SendChatMessage) == "function"
+P.Supports.ObjectiveChat = C_ChatInfo ~= nil and type(C_ChatInfo.SendChatMessage) == "function"
 P.NameplateCVars = { enemies = "nameplateShowEnemies", allies = "nameplateShowFriendlyPlayers" }
 -- arena1 = Horde-team carrier, arena2 = Alliance-team carrier (BGEFixed ObjectiveAndRespawn.lua 212-213).
 P.CarrierUnits = { "arena1", "arena2" }
@@ -185,14 +185,22 @@ end
 
 -- Alterac Valley has separate POI IDs for contested objectives. An ownership
 -- icon can still carry stale seconds during a map update, so it wins over time.
-local ALTERAC_CONTESTS = {
-  [1353] = true, [1354] = true, [1356] = true, [1357] = true, -- Dun Baldar bunkers
-  [1381] = true, [1382] = true, [1390] = true, [1391] = true, -- Icewing and Stonehearth
-  [1378] = true, [1379] = true, [1406] = true, [1407] = true, -- Iceblood and Tower Point
-  [1363] = true, [1364] = true, [1529] = true, [1530] = true, -- Frostwolf towers
-  [1396] = true, [1397] = true, [1372] = true, [1373] = true, -- Aid Station and Relief Hut
-  [1399] = true, [1400] = true, [1393] = true, [1394] = true,
-  [1387] = true, [1388] = true, [1375] = true, [1376] = true, [1369] = true, [1370] = true,
+local ALTERAC_GROUPS = {
+  [1353] = "allianceTower", [1354] = "allianceTower",
+  [1356] = "allianceTower", [1357] = "allianceTower",
+  [1381] = "allianceTower", [1382] = "allianceTower",
+  [1390] = "allianceTower", [1391] = "allianceTower",
+  [1378] = "hordeTower", [1379] = "hordeTower",
+  [1406] = "hordeTower", [1407] = "hordeTower",
+  [1363] = "hordeTower", [1364] = "hordeTower",
+  [1529] = "hordeTower", [1530] = "hordeTower",
+  [1396] = "allianceGraveyard", [1397] = "allianceGraveyard",
+  [1399] = "allianceGraveyard", [1400] = "allianceGraveyard",
+  [1393] = "allianceGraveyard", [1394] = "allianceGraveyard",
+  [1372] = "hordeGraveyard", [1373] = "hordeGraveyard",
+  [1375] = "hordeGraveyard", [1376] = "hordeGraveyard",
+  [1369] = "hordeGraveyard", [1370] = "hordeGraveyard",
+  [1387] = "neutralGraveyard", [1388] = "neutralGraveyard",
 }
 local ALTERAC_SETTLED = { [8] = true, [10] = true, [11] = true, [13] = true, [15] = true, [55] = true }
 local ARATHI_ATTACKERS = {
@@ -204,27 +212,45 @@ local DARKSPEAR_ATTACKERS = {
 }
 local DARKSPEAR_NODES = { [8768] = true, [8771] = true, [8772] = true, [8773] = true }
 
-local OBJECTIVE_MAPS = {
-  [30] = { title = "奥山争夺倒计时", map = 1459, duration = 300 },
-  [529] = { title = "阿拉希争夺倒计时", map = 1461, duration = 60, attackers = ARATHI_ATTACKERS },
-  [2997] = {
+P.Battlegrounds = {
+  { key = "warsong", label = "战歌峡谷", instance = 489 },
+  {
+    key = "arathi", label = "阿拉希盆地", instance = 529,
+    title = "阿拉希争夺倒计时", map = 1461, duration = 60, attackers = ARATHI_ATTACKERS,
+  },
+  {
+    key = "darkspear", label = "黑矛群岛", instance = 2997,
     title = "黑矛群岛争夺倒计时", map = 2524, duration = 60, attackers = DARKSPEAR_ATTACKERS,
   },
+  { key = "alterac", label = "奥特兰克山谷", instance = 30, title = "奥山争夺倒计时", map = 1459, duration = 300 },
 }
+local battlegroundByInstance = {}
+for _, battleground in ipairs(P.Battlegrounds) do
+  battlegroundByInstance[battleground.instance] = battleground
+end
 
-function P.GetObjectiveBattleground()
-  if P.IsInBattleground() and not P.IsMatchComplete() then
-    return OBJECTIVE_MAPS[plain(select(8, GetInstanceInfo()))]
+function P.GetBattleground()
+  if P.IsInBattleground() then
+    return battlegroundByInstance[plain(select(8, GetInstanceInfo()))]
   end
 end
 
-function P.SendObjectiveRaidChat(message)
-  if not IsInRaid(LE_PARTY_CATEGORY_HOME) then return "noRaid" end
-  if not (C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then
-    if pcall(C_ChatInfo.SendChatMessage, message, "RAID") then return "sent" end
+function P.GetObjectiveBattleground()
+  local battleground = P.GetBattleground()
+  if battleground and battleground.duration and not P.IsMatchComplete() then
+    return battleground
   end
-  if ChatFrameUtil and ChatFrameUtil.OpenChat and pcall(ChatFrameUtil.OpenChat, "/raid " .. message) then
-    return "draft"
+end
+
+function P.ObjectiveMatchElapsed()
+  local elapsed = GetBattlefieldInstanceRunTime and plain(GetBattlefieldInstanceRunTime())
+  if type(elapsed) == "number" and elapsed > 0 then return elapsed / 1000 end
+end
+
+function P.SendObjectiveChat(message)
+  if not IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "noInstance" end
+  if not (C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then
+    if pcall(C_ChatInfo.SendChatMessage, message, "INSTANCE_CHAT") then return "sent" end
   end
   return "blocked"
 end
@@ -233,7 +259,7 @@ local function ObjectiveState(battleground, id, texture)
   local map = battleground.map
   if map == 1459 then
     if ALTERAC_SETTLED[texture] then return false end
-    if ALTERAC_CONTESTS[id] then return true end
+    if ALTERAC_GROUPS[id] then return true, nil, ALTERAC_GROUPS[id] end
   elseif type(texture) == "number" and (DARKSPEAR_NODES[id] and map == 2524
     or map == 1461 and texture >= 16 and texture <= 40) then
     local attacker = battleground.attackers[texture]
@@ -252,13 +278,13 @@ function P.ReadBattlegroundObjectives(battleground)
     local name = poi and plain(poi.name)
     if type(name) == "string" and name ~= "" then
       local texture = plain(poi.textureIndex)
-      local contested, attacker = ObjectiveState(battleground, id, texture)
+      local contested, attacker, group = ObjectiveState(battleground, id, texture)
       if contested ~= nil then
         local seconds = contested and plain(C_AreaPoiInfo.GetAreaPOISecondsLeft(id))
         if type(seconds) ~= "number" or seconds <= 0 then seconds = nil end
         local previous = objectives[name]
         if not previous or not contested or (previous.contested and seconds) then
-          objectives[name] = { contested = contested, attacker = attacker, seconds = seconds }
+          objectives[name] = { contested = contested, attacker = attacker, seconds = seconds, group = group }
         end
       end
     end
@@ -333,37 +359,24 @@ local function ScoreboardShown()
     or (PVPMatchResults and PVPMatchResults:IsShown())
 end
 
--- Own faction from the scoreboard, corroborated by >= 2 raid members
--- (BGEFixed Main.lua 4069-4130). Never guess: until confirmed the roster is empty.
-local function ResolveAllyFaction()
-  local ok, me = pcall(C_PvP.GetScoreInfoByPlayerGuid, UnitGUID("player"))
-  if not ok or not me then return nil end
-  local myFaction, myName = plain(me.faction), plain(me.name)
-  if myFaction == nil or type(myName) ~= "string" then return nil end
+local SCORE_ABBREVIATION = {
+  locale = "enUS",
+  breakpointData = {
+    { breakpoint = 1e10, significandDivisor = 1e9, fractionDivisor = 1, abbreviation = "b", abbreviationIsGlobal = false },
+    { breakpoint = 1e9, significandDivisor = 1e8, fractionDivisor = 10, abbreviation = "b", abbreviationIsGlobal = false },
+    { breakpoint = 1e7, significandDivisor = 1e6, fractionDivisor = 1, abbreviation = "m", abbreviationIsGlobal = false },
+    { breakpoint = 1e6, significandDivisor = 1e5, fractionDivisor = 10, abbreviation = "m", abbreviationIsGlobal = false },
+    { breakpoint = 1e4, significandDivisor = 1e3, fractionDivisor = 1, abbreviation = "k", abbreviationIsGlobal = false },
+    { breakpoint = 1e3, significandDivisor = 1e2, fractionDivisor = 10, abbreviation = "k", abbreviationIsGlobal = false },
+  },
+}
 
-  local peers = {}
-  local n = P.GroupSize()
-  for i = 1, n do
-    local key = P.UnitKey("raid" .. i)
-    if key and key ~= myName then peers[key] = true end
-  end
-  local need = n >= 3 and 2 or 1
-  local agreed = 0
-  for i = 1, GetNumBattlefieldScores() do
-    local row = C_PvP.GetScoreInfo(i)
-    local name = row and plain(row.name)
-    local faction = row and plain(row.faction)
-    if type(name) == "string" and faction ~= nil and peers[name] then
-      if faction ~= myFaction then return nil end
-      agreed = agreed + 1
-      if agreed >= need then return myFaction end
-    end
-  end
-  return nil
-end
-
-local function ScoreText(value)
-  if (issecretvalue and issecretvalue(value)) or type(value) == "number" then
+function P.FormatScoreTotal(value)
+  if issecretvalue and issecretvalue(value) then
+    if AbbreviateNumbers then return AbbreviateNumbers(value) end
+    return format("%d", value)
+  elseif type(value) == "number" then
+    if AbbreviateNumbers then return AbbreviateNumbers(value, SCORE_ABBREVIATION) end
     return format("%d", value)
   end
   return "—"
@@ -375,37 +388,44 @@ function P.ReadScoreboard()
     reasserting = true
     SetBattlefieldScoreFaction(ALL_TEAMS) -- fires UPDATE_BATTLEFIELD_SCORE synchronously
     reasserting = false
-    return nil
   end
-  if scoreFaction ~= ALL_TEAMS then return nil end
-
-  if allyFaction == nil then allyFaction = ResolveAllyFaction() end
-  if allyFaction == nil then return nil end
 
   local count = GetNumBattlefieldScores()
   local out = {}
-  local hasAlly, hasEnemy = false, false
+  local myName = P.UnitKey("player")
   for i = 1, count do
     local row = C_PvP.GetScoreInfo(i)
     if row then
       local name = plain(row.name)
       local classToken = plain(row.classToken)
       local faction = plain(row.faction)
-      if type(name) == "string" and name ~= "" and type(classToken) == "string" and faction ~= nil then
-        local isEnemy = faction ~= allyFaction
-        if isEnemy then hasEnemy = true else hasAlly = true end
+      if type(name) == "string" and name ~= "" and type(classToken) == "string" then
+        if faction ~= 0 and faction ~= 1 then faction = nil end
+        if name == myName and faction ~= nil then allyFaction = faction end
         out[#out + 1] = {
           key = name,
           displayName = name,
           classToken = classToken,
-          isEnemy = isEnemy,
-          damageText = ScoreText(row.damageDone),
-          healingText = ScoreText(row.healingDone),
+          faction = faction,
+          damageText = P.FormatScoreTotal(row.damageDone),
+          healingText = P.FormatScoreTotal(row.healingDone),
         }
       end
     end
   end
-  return out, #out == count and hasAlly and hasEnemy
+  if allyFaction == nil and #out > 0 and GetBattlefieldArenaFaction then
+    local team = plain(GetBattlefieldArenaFaction())
+    if team == 0 or team == 1 then allyFaction = team end
+  end
+  local hasAlly, hasEnemy = false, false
+  for _, row in ipairs(out) do
+    if allyFaction ~= nil and row.faction ~= nil then
+      row.isEnemy = row.faction ~= allyFaction
+      if row.isEnemy then hasEnemy = true else hasAlly = true end
+    end
+    row.faction = nil
+  end
+  return out, scoreFaction == ALL_TEAMS and #out == count and hasAlly and hasEnemy
 end
 
 -- Click macros --------------------------------------------------------------

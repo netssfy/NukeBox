@@ -22,8 +22,8 @@ local function FakeList(n, isAlly)
       units = {},
       unit = (random() > 0.3) and "test" or nil,
       carrier = not isAlly and i == 1,
-      damageText = tostring(random(0, 650000)),
-      healingText = tostring(random(0, 250000)),
+      damageText = ns.Platform.Supports.ScoreTotals and ns.Platform.FormatScoreTotal(random(0, 650000)),
+      healingText = ns.Platform.Supports.ScoreTotals and ns.Platform.FormatScoreTotal(random(0, 250000)),
     }
   end
   table.sort(list, function(a, b)
@@ -64,6 +64,7 @@ function ns.TestMode_Toggle(n)
   end
   n = n or 10
   ns.testMode = true
+  ns.testBattlegroundKey = n == 40 and "alterac" or (n == 15 and "arathi" or "warsong")
   local enemies, allies = FakeList(n, false), FakeList(n, true)
   for _, panel in pairs({ ns.enemyPanel, ns.allyPanel }) do
     ns.Panel_EnsureRows(panel, n)

@@ -7,13 +7,19 @@ local UnitExists = UnitExists
 
 local DEFAULTS = {
   version = 1,
-  enemies = { enabled = true, point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0 },
-  allies = { enabled = true, point = { "CENTER", "UIParent", "CENTER", -300, 0 }, scale = 1.0 },
+  enemies = { enabled = true, point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0, opacity = 80 },
+  allies = { enabled = true, point = { "CENTER", "UIParent", "CENTER", -300, 0 }, scale = 1.0, opacity = 80 },
   locked = false,
   showCast = true,
   compactAt = 16,
   controls = { collapsed = false },
-  objectiveTimers = {},
+  objectiveTimers = { enabled = true },
+  battlegrounds = {
+    warsong = { enemies = true, allies = true },
+    arathi = { enemies = true, allies = true, objectives = true },
+    darkspear = { enemies = true, allies = true, objectives = true },
+    alterac = { enemies = true, allies = true, objectives = true, twoColumns = false },
+  },
   cooldowns = { characters = {} },
   markers = {
     enabled = true,
@@ -89,6 +95,7 @@ local function RefreshEnemies()
   if ns.Roster_Refresh() then
     ns.Panel_EnsureRows(ns.enemyPanel, math.max(P.BattlegroundSize(), #ns.enemyOrder))
     ns.Panel_SetList(ns.enemyPanel, ns.enemyOrder)
+    ns.Core_UpdatePanelVisibility()
     ns.Units_RescanAll()
     ns.Allies_Rebuild() -- scoreboard may fill in missing ally classes
   end
@@ -97,10 +104,18 @@ local function RefreshEnemies()
   end
 end
 
+function ns.CurrentBattlegroundSettings()
+  if ns.testMode then return NukeBoxDB.battlegrounds[ns.testBattlegroundKey] end
+  local battleground = P.GetBattleground and P.GetBattleground()
+  return battleground and NukeBoxDB.battlegrounds[battleground.key]
+end
+
 function ns.Core_UpdatePanelVisibility()
   local shown = active or ns.testMode
-  ns.Panel_SetShown(ns.enemyPanel, shown and NukeBoxDB.enemies.enabled)
-  ns.Panel_SetShown(ns.allyPanel, shown and NukeBoxDB.allies.enabled)
+  local config = ns.CurrentBattlegroundSettings()
+  ns.Panel_SetShown(ns.enemyPanel, shown and (not config or config.enemies)
+    and NukeBoxDB.enemies.enabled and #ns.enemyPanel.list > 0)
+  ns.Panel_SetShown(ns.allyPanel, shown and (not config or config.allies) and NukeBoxDB.allies.enabled)
 end
 
 local function Activate()
@@ -316,6 +331,7 @@ function ns.Settings_Reset()
   for kind, panel in pairs(ns.panels) do panel.db = NukeBoxDB[kind] end
   ns.Controls_ApplyPosition()
   ns.ObjectiveTimers_ApplyPosition()
+  ns.ObjectiveTimers_ApplyVisibility()
   ns.Settings_ApplyPanels()
   ns.Settings_ApplyMarkers()
   if P.Supports.KeyCooldowns then ns.KeyCooldowns_Refresh() end

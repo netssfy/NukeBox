@@ -20,11 +20,12 @@ local addonName, ns = ...
 --   GraveyardName()            plain localized name of a confident nearby match or nil
 --   Supports.ObjectiveTimers   native objective POI data is available
 --   ObjectiveUpdateEvent       map POIs changed
---   Supports.ObjectiveRaidChat native RAID chat is available
---   SendObjectiveRaidChat(text) from a click, returns "sent", "draft", "noRaid", or "blocked"
+--   Supports.ObjectiveChat    native instance chat is available
+--   SendObjectiveChat(text)   from a click, returns "sent", "noInstance", or "blocked"
 --   GetObjectiveBattleground() stable descriptor with title and fallback duration, or nil
---   ReadBattlegroundObjectives(battleground) map of name -> { contested, attacker, seconds } or nil,
---                              all fields plain; attacker and seconds may be nil
+--   ObjectiveMatchElapsed()   plain elapsed seconds for the objective match, or nil
+--   ReadBattlegroundObjectives(battleground) map of localized name to objective, or nil
+--                              fields: contested, optional attacker, seconds and group; all plain
 --   IsBattlefieldMapShown()    plain bool
 --   ToggleBattlefieldMap()     use the client's native map toggle
 --   ObserveBattlefieldMap(fn)  invoke fn when the native map opens or closes
@@ -34,13 +35,17 @@ local addonName, ns = ...
 --   KeySpellInfo(id)            plain name, icon, usable spell ID (nil when unlearned)
 --   SetKeySpellCooldown(widget, castID) applies native timer (may contain secrets)
 --   IsInBattleground()          bool
+--   Battlegrounds              list of descriptors { key, label, optional duration }
+--   GetBattleground()          current descriptor or nil
 --   BattlegroundSize()          max players per team for the current BG
 --   RequestScores()             ask the server for scoreboard data
 --   ReadScoreboard()            rows, canPrune; nil rows means no snapshot
 --                               Row: { key, displayName, classToken, isEnemy }
+--                               isEnemy may be nil until the player's BG faction is known.
 --                               canPrune is true only for a complete match roster.
 --                               Optional damageText and healingText may be secret.
 --                               Pass these strings directly to FontString:SetText.
+--   FormatScoreTotal(value)     abbreviated scoreboard text; secret in, secret out
 --   ResetMatch()                forget cached per-match state (ally faction)
 --   UnitKey(unit)               roster key or nil
 --   IsMatchComplete()           bool

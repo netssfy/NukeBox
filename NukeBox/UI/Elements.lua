@@ -4,21 +4,21 @@ local P = ns.Platform
 
 local STATUS_SUFFIX = { offline = " 离线", dead = " 死亡" }
 
-local UNBOUND_ALPHA = 0.5
-
 function ns.Row_SetCompact(row, compact, height)
   row.compact = compact
   row.health:SetHeight((compact and height or 24) - 2)
   row.classIcon:SetShown(not compact)
   row.classIcon:SetSize(18, 18) -- health bar is 22px when not compact
   row.pctText:SetShown(not compact)
+  row.raidIcon:SetSize(compact and 12 or 16, compact and 12 or 16)
+  row.flagIcon:SetSize(compact and 12 or 18, compact and 12 or 18)
   row.nameText:ClearAllPoints()
   if compact then
     row.nameText:SetPoint("LEFT", row.health, "LEFT", 3, 0)
   else
     row.nameText:SetPoint("LEFT", row.classIcon, "RIGHT", 4, 0)
   end
-  row.nameText:SetPoint("RIGHT", row.health, "RIGHT", -52, 0)
+  row.nameText:SetPoint("RIGHT", row.health, "RIGHT", compact and -31 or -69, 0)
   if compact then row.cast:Hide() end
 end
 
@@ -84,7 +84,6 @@ end
 function ns.Row_UpdateState(row)
   local rec = row.rec
   if not rec then return end
-  row.content:SetAlpha(rec.unit and 1 or UNBOUND_ALPHA)
   row.flagIcon:SetShown(rec.carrier and true or false)
   local isTarget = ns.targetKey ~= nil and ns.targetKey == rec.key
   if isTarget then
