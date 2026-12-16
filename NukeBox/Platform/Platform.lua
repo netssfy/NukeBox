@@ -18,10 +18,12 @@ local addonName, ns = ...
 --   CanShowGraveyardTimer()    plain bool; player is a ghost in an unfinished BG
 --   GraveyardSeconds()         plain positive number or nil
 --   GraveyardName()            plain localized name of a confident nearby match or nil
---   Supports.AlteracTimers     native objective POI data is available
---   AlteracObjectiveEvent      map POIs changed
---   IsAlteracMatchActive()     plain bool
---   ReadAlteracObjectives()    map of name -> { contested, attacker, seconds } or nil,
+--   Supports.ObjectiveTimers   native objective POI data is available
+--   ObjectiveUpdateEvent       map POIs changed
+--   Supports.ObjectiveRaidChat native RAID chat is available
+--   SendObjectiveRaidChat(text) from a click, returns "sent", "draft", "noRaid", or "blocked"
+--   GetObjectiveBattleground() stable descriptor with title and fallback duration, or nil
+--   ReadBattlegroundObjectives(battleground) map of name -> { contested, attacker, seconds } or nil,
 --                              all fields plain; attacker and seconds may be nil
 --   IsBattlefieldMapShown()    plain bool
 --   ToggleBattlefieldMap()     use the client's native map toggle

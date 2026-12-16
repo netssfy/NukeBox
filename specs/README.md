@@ -25,7 +25,7 @@
 | 0004 | [关键技能冷却提示](0004-key-cooldowns.md) | `NukeBox/` | Implemented |
 | 0005 | [游戏内配置与快捷控制条](0005-options-and-controls.md) | `NukeBox/` | Implemented |
 | 0006 | [战场墓地复活倒计时](0006-graveyard-respawn.md) | `NukeBox/` | Implemented |
-| 0007 | [奥特兰克山谷目标倒计时](0007-alterac-objective-timers.md) | `NukeBox/` | Implemented |
+| 0007 | [战场资源点争夺倒计时](0007-alterac-objective-timers.md) | `NukeBox/` | Implemented |
 
 ## 平台文档
 

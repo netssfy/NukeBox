@@ -13,6 +13,7 @@ local DEFAULTS = {
   showCast = true,
   compactAt = 16,
   controls = { collapsed = false },
+  objectiveTimers = {},
   cooldowns = { characters = {} },
   markers = {
     enabled = true,
@@ -314,6 +315,7 @@ function ns.Settings_Reset()
   NukeBoxDB.markers.savedCVars = saved
   for kind, panel in pairs(ns.panels) do panel.db = NukeBoxDB[kind] end
   ns.Controls_ApplyPosition()
+  ns.ObjectiveTimers_ApplyPosition()
   ns.Settings_ApplyPanels()
   ns.Settings_ApplyMarkers()
   if P.Supports.KeyCooldowns then ns.KeyCooldowns_Refresh() end

@@ -23,6 +23,7 @@ local C_PvP, C_NamePlate, C_ClassColor = C_PvP, C_NamePlate, C_ClassColor
 local C_Spell, C_SpellBook = C_Spell, C_SpellBook
 local C_Map, C_DeathInfo = C_Map, C_DeathInfo
 local C_AreaPoiInfo = C_AreaPoiInfo
+local C_ChatInfo = C_ChatInfo
 
 P.client = "forever"
 P.Supports.CarrierUnits = true
@@ -37,9 +38,10 @@ P.GraveyardRangeEvents = {
   enter = "AREA_SPIRIT_HEALER_IN_RANGE",
   leave = "AREA_SPIRIT_HEALER_OUT_OF_RANGE",
 }
-P.Supports.AlteracTimers = C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIForMap
+P.Supports.ObjectiveTimers = C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIForMap
   and C_AreaPoiInfo.GetAreaPOIInfo and C_AreaPoiInfo.GetAreaPOISecondsLeft and true or false
-P.AlteracObjectiveEvent = "AREA_POIS_UPDATED"
+P.ObjectiveUpdateEvent = "AREA_POIS_UPDATED"
+P.Supports.ObjectiveRaidChat = C_ChatInfo ~= nil and type(C_ChatInfo.SendChatMessage) == "function"
 P.NameplateCVars = { enemies = "nameplateShowEnemies", allies = "nameplateShowFriendlyPlayers" }
 -- arena1 = Horde-team carrier, arena2 = Alliance-team carrier (BGEFixed ObjectiveAndRespawn.lua 212-213).
 P.CarrierUnits = { "arena1", "arena2" }
@@ -181,32 +183,83 @@ function P.IsMatchComplete()
   return C_PvP.IsMatchComplete()
 end
 
-local ALTERAC_INSTANCE_MAP, ALTERAC_UI_MAP = 30, 1459
--- The contested POI icons distinguish the attacking factions.
-local ALTERAC_ATTACKERS = { [4] = "alliance", [9] = "alliance", [12] = "horde", [14] = "horde" }
+-- Alterac Valley has separate POI IDs for contested objectives. An ownership
+-- icon can still carry stale seconds during a map update, so it wins over time.
+local ALTERAC_CONTESTS = {
+  [1353] = true, [1354] = true, [1356] = true, [1357] = true, -- Dun Baldar bunkers
+  [1381] = true, [1382] = true, [1390] = true, [1391] = true, -- Icewing and Stonehearth
+  [1378] = true, [1379] = true, [1406] = true, [1407] = true, -- Iceblood and Tower Point
+  [1363] = true, [1364] = true, [1529] = true, [1530] = true, -- Frostwolf towers
+  [1396] = true, [1397] = true, [1372] = true, [1373] = true, -- Aid Station and Relief Hut
+  [1399] = true, [1400] = true, [1393] = true, [1394] = true,
+  [1387] = true, [1388] = true, [1375] = true, [1376] = true, [1369] = true, [1370] = true,
+}
+local ALTERAC_SETTLED = { [8] = true, [10] = true, [11] = true, [13] = true, [15] = true, [55] = true }
+local ARATHI_ATTACKERS = {
+  [17] = 1, [19] = 2, [22] = 1, [24] = 2, [27] = 1, [29] = 2,
+  [32] = 1, [34] = 2, [37] = 1, [39] = 2,
+}
+local DARKSPEAR_ATTACKERS = {
+  [32] = 1, [34] = 2, [147] = 1, [149] = 2, [152] = 1, [154] = 2, [218] = 1, [219] = 2,
+}
+local DARKSPEAR_NODES = { [8768] = true, [8771] = true, [8772] = true, [8773] = true }
 
-function P.IsAlteracMatchActive()
-  return P.IsInBattleground() and plain(select(8, GetInstanceInfo())) == ALTERAC_INSTANCE_MAP
-    and not P.IsMatchComplete()
+local OBJECTIVE_MAPS = {
+  [30] = { title = "奥山争夺倒计时", map = 1459, duration = 300 },
+  [529] = { title = "阿拉希争夺倒计时", map = 1461, duration = 60, attackers = ARATHI_ATTACKERS },
+  [2997] = {
+    title = "黑矛群岛争夺倒计时", map = 2524, duration = 60, attackers = DARKSPEAR_ATTACKERS,
+  },
+}
+
+function P.GetObjectiveBattleground()
+  if P.IsInBattleground() and not P.IsMatchComplete() then
+    return OBJECTIVE_MAPS[plain(select(8, GetInstanceInfo()))]
+  end
 end
 
-function P.ReadAlteracObjectives()
-  local ids = plain(C_AreaPoiInfo.GetAreaPOIForMap(ALTERAC_UI_MAP))
+function P.SendObjectiveRaidChat(message)
+  if not IsInRaid(LE_PARTY_CATEGORY_HOME) then return "noRaid" end
+  if not (C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then
+    if pcall(C_ChatInfo.SendChatMessage, message, "RAID") then return "sent" end
+  end
+  if ChatFrameUtil and ChatFrameUtil.OpenChat and pcall(ChatFrameUtil.OpenChat, "/raid " .. message) then
+    return "draft"
+  end
+  return "blocked"
+end
+
+local function ObjectiveState(battleground, id, texture)
+  local map = battleground.map
+  if map == 1459 then
+    if ALTERAC_SETTLED[texture] then return false end
+    if ALTERAC_CONTESTS[id] then return true end
+  elseif type(texture) == "number" and (DARKSPEAR_NODES[id] and map == 2524
+    or map == 1461 and texture >= 16 and texture <= 40) then
+    local attacker = battleground.attackers[texture]
+    return attacker ~= nil, attacker
+  end
+end
+
+function P.ReadBattlegroundObjectives(battleground)
+  local ids = plain(C_AreaPoiInfo.GetAreaPOIForMap(battleground.map))
   if type(ids) ~= "table" or #ids == 0 then return nil end
 
   local objectives = {}
   for _, rawID in ipairs(ids) do
     local id = plain(rawID)
-    local poi = id and plain(C_AreaPoiInfo.GetAreaPOIInfo(ALTERAC_UI_MAP, id))
+    local poi = type(id) == "number" and plain(C_AreaPoiInfo.GetAreaPOIInfo(battleground.map, id))
     local name = poi and plain(poi.name)
     if type(name) == "string" and name ~= "" then
       local texture = plain(poi.textureIndex)
-      local attacker = ALTERAC_ATTACKERS[texture]
-      local seconds = plain(C_AreaPoiInfo.GetAreaPOISecondsLeft(id))
-      if type(seconds) ~= "number" or seconds <= 0 then seconds = nil end
-      local previous = objectives[name]
-      if seconds or (attacker and not (previous and previous.seconds)) or not previous then
-        objectives[name] = { contested = attacker ~= nil or seconds ~= nil, attacker = attacker, seconds = seconds }
+      local contested, attacker = ObjectiveState(battleground, id, texture)
+      if contested ~= nil then
+        local seconds = contested and plain(C_AreaPoiInfo.GetAreaPOISecondsLeft(id))
+        if type(seconds) ~= "number" or seconds <= 0 then seconds = nil end
+        local previous = objectives[name]
+        if not previous or not contested or (previous.contested and seconds) then
+          objectives[name] = { contested = contested, attacker = attacker, seconds = seconds }
+        end
       end
     end
   end

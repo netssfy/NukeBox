@@ -103,6 +103,6 @@ function ns.Controls_Init()
     P.ObserveBattlefieldMap(ns.Controls_Refresh)
   end
   if P.Supports.GraveyardTimer then ns.Graveyard_Init(bar) end
-  if P.Supports.AlteracTimers then ns.AlteracTimers_Init(bar) end
+  if P.Supports.ObjectiveTimers then ns.ObjectiveTimers_Init(bar) end
   ns.Controls_Refresh()
 end

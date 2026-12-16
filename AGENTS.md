@@ -26,7 +26,7 @@ One addon, `NukeBox/`, loaded by `NukeBox/NukeBox.toc` in this order:
 - `UI/KeyCooldowns.lua`: configured player cooldowns, countdowns and finish effects.
 - `UI/Options.lua`: game settings pages.
 - `UI/Graveyard.lua`: local battleground resurrection countdown.
-- `UI/AlteracTimers.lua`: Alterac Valley graveyard and fortification capture countdowns.
+- `UI/ObjectiveTimers.lua`: movable capture countdown panel for battleground objectives.
 - `UI/Controls.lua`: movable control bar and native battlefield map switch.
 - `Core.lua`: `NukeBoxDB` defaults, event routing, activate/deactivate on BG enter/leave, `/nb` slash command.
 
