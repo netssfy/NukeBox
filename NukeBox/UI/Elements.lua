@@ -98,15 +98,20 @@ function ns.Row_UpdateState(row)
 end
 
 function ns.Row_UpdateScore(row)
-  if not row.damage or not row.rec then return end
+  if not row.rec then return end
   local rec = row.rec
   local scored = rec.test and rec or ns.players[rec.key]
-  if scored then
-    row.damage:SetText(scored.damageText)
-    row.healing:SetText(scored.healingText)
-  else
-    row.damage:SetText("—")
-    row.healing:SetText("—")
+  if row.damage then
+    if scored then
+      row.damage:SetText(scored.damageText)
+      row.healing:SetText(scored.healingText)
+    else
+      row.damage:SetText("—")
+      row.healing:SetText("—")
+    end
+  end
+  if row.rank then
+    row.rank:SetText(scored and scored.rankText)
   end
 end
 

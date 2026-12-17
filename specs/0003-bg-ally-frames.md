@@ -69,6 +69,7 @@ on GROUP_ROSTER_UPDATE / 激活时：
 | 团队标记 | `GetRaidTargetIndex` → `SetRaidTargetIconTexture`（只判 nil） | `RAID_TARGET_UPDATE` |
 | 目标高亮 | `UnitKey("target") == key` | `PLAYER_TARGET_CHANGED` |
 | 累计伤害、治疗 | 用完整名字关联 `ns.players[key]` 中的计分板文本，读取不等待敌我阵营确认；尚未匹配时显示 `—` | `UPDATE_BATTLEFIELD_SCORE`，不需要等待团队名单变化 |
+| PvP 军阶 | 复用[敌方名单的军阶列](0001-bg-enemy-frames.md#7-每行数据更新)，按完整名字匹配计分板。没有匹配或没有军阶时留空 | `UPDATE_BATTLEFIELD_SCORE` |
 
 ## 6. 设置
 
@@ -81,6 +82,8 @@ on GROUP_ROSTER_UPDATE / 激活时：
 | `ns.Platform.GroupSize()` | 团队人数（`IsInRaid()` 时为 `GetNumGroupMembers()`，否则 0） |
 
 ## 8. 验收标准
+
+- 对照原生计分板核对队友军阶，并检查队友名单先于计分板到达时军阶能随后补齐 **[待实战验证]**。
 
 1. 进入战场后 5 秒内队友面板完整，人数等于团队人数，职业正确。
 2. 队友掉血时该行实时变化，无 "secret value" 报错。

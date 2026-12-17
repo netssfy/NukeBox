@@ -12,7 +12,9 @@ local CAST_H = 8
 local HEADER_H = 16
 local HEADER_PAD_X, HEADER_PAD_Y = 4, 2
 local SCORE_WIDTH = 46
-local CELL_WIDTH = ns.Platform.Supports.ScoreTotals and WIDTH + 2 * SCORE_WIDTH or WIDTH
+local RANK_WIDTH = 36
+local SCORE_END = WIDTH + (ns.Platform.Supports.ScoreTotals and 2 * SCORE_WIDTH or 0)
+local CELL_WIDTH = SCORE_END + (ns.Platform.Supports.ScoreRank and RANK_WIDTH or 0)
 
 ns.panels = {}
 ns.pendingLayout = false
@@ -40,13 +42,13 @@ function ns.SetBorderShown(border, shown)
   for i = 1, 4 do border[i]:SetShown(shown) end
 end
 
-local function ScoreColumn(parent, column, r, g, b, caption, offset)
+local function ScoreColumn(parent, rightEdge, width, r, g, b, caption)
   local text = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  text:SetWidth(SCORE_WIDTH - 8)
+  text:SetWidth(width - 8)
   text:SetJustifyH("RIGHT")
   text:SetWordWrap(false)
   text:SetTextColor(r, g, b)
-  local x = (offset or 0) + WIDTH + column * SCORE_WIDTH - 4
+  local x = rightEdge - 4
   if caption then
     text:SetPoint("TOPRIGHT", parent, "TOPLEFT", x, -HEADER_PAD_Y)
     text:SetText(caption)
@@ -144,8 +146,11 @@ local function CreateRow(panel, index)
   row.cast = cast
 
   if ns.Platform.Supports.ScoreTotals then
-    row.damage = ScoreColumn(c, 1, 1, 0.75, 0.42)
-    row.healing = ScoreColumn(c, 2, 0.55, 1, 0.67)
+    row.damage = ScoreColumn(c, WIDTH + SCORE_WIDTH, SCORE_WIDTH, 1, 0.75, 0.42)
+    row.healing = ScoreColumn(c, SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67)
+  end
+  if ns.Platform.Supports.ScoreRank then
+    row.rank = ScoreColumn(c, CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1)
   end
 
   row.border = AddBorder(c, 1, 0, 0, 0, 1)
@@ -203,13 +208,19 @@ function ns.Panel_Create(kind, title)
   text:SetNonSpaceWrap(false)
   text:SetMaxLines(1)
   panel.header, panel.headerText = header, text
+  local secondOffset = CELL_WIDTH + COLUMN_GAP
   if ns.Platform.Supports.ScoreTotals then
-    ScoreColumn(header, 1, 1, 0.75, 0.42, "伤害")
-    ScoreColumn(header, 2, 0.55, 1, 0.67, "治疗")
-    panel.secondDamage = ScoreColumn(header, 1, 1, 0.75, 0.42, "伤害", CELL_WIDTH + COLUMN_GAP)
-    panel.secondHealing = ScoreColumn(header, 2, 0.55, 1, 0.67, "治疗", CELL_WIDTH + COLUMN_GAP)
+    ScoreColumn(header, WIDTH + SCORE_WIDTH, SCORE_WIDTH, 1, 0.75, 0.42, "伤害")
+    ScoreColumn(header, SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67, "治疗")
+    panel.secondDamage = ScoreColumn(header, secondOffset + WIDTH + SCORE_WIDTH, SCORE_WIDTH, 1, 0.75, 0.42, "伤害")
+    panel.secondHealing = ScoreColumn(header, secondOffset + SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67, "治疗")
     panel.secondDamage:Hide()
     panel.secondHealing:Hide()
+  end
+  if ns.Platform.Supports.ScoreRank then
+    ScoreColumn(header, CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1, "军阶")
+    panel.secondRank = ScoreColumn(header, secondOffset + CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1, "军阶")
+    panel.secondRank:Hide()
   end
 
   ApplyPresentation(panel)
@@ -243,6 +254,7 @@ local function ApplySecure(panel)
     panel.secondDamage:SetShown(twoColumns == true)
     panel.secondHealing:SetShown(twoColumns == true)
   end
+  if panel.secondRank then panel.secondRank:SetShown(twoColumns == true) end
   local compact = IsCompact(panel)
   local h = RowHeight(panel, compact)
   local list = panel.list

@@ -126,6 +126,7 @@ record = ns.players[key]
 | 职业图标 / 颜色 | `classToken` → `C_ClassColor.GetClassColor`、职业图标图集 | 名单刷新 | `classToken` 是秘密值时用灰色和问号 |
 | 名字 | `name`（Forever 显示完整"名 姓"；Retail 去掉服务器后缀） | 名单刷新 | 非秘密 |
 | 累计伤害、治疗 | [计分板](https://warcraft.wiki.gg/wiki/Struct_PVPScoreInfo)的 `damageDone`、`healingDone` | `UPDATE_BATTLEFIELD_SCORE` | 秘密数值使用原生计分板同款 `AbbreviateNumbers(value)`，输出直接传给 `FontString:SetText`。普通数值保留 `k` 等缩写。客户端未提供字段时显示 `—` |
+| PvP 军阶 | [Forever 计分板](https://raw.githubusercontent.com/Gethe/wow-ui-source/forever/Interface/AddOns/Blizzard_PVPMatch/Camelot/PVPMatchTableOverrides.lua)的 `honorLevel` | `UPDATE_BATTLEFIELD_SCORE` | 每个玩家格右侧增加「军阶」列，例如 `R14`。零值或字段缺失时留空。秘密值交给客户端格式化后直接显示。单列、奥山双列和紧凑模式均显示 |
 | 血量条 | `UnitHealthMax(unit)` → `SetMinMaxValues(0, max)`；`UnitHealth(unit)` → `SetValue` | `UNIT_HEALTH`、`UNIT_MAXHEALTH`（只处理已绑定 token） | 原样传给控件，不计算百分比；百分比文本用 `UnitHealthPercent(unit, true, CurveConstants.ScaleTo100)` 加 `string.format` |
 | 未绑定状态 | — | 解绑时 | 保留上次的值，行的透明度由面板设置决定 |
 | 施法条 | `UnitCastingInfo` / `UnitChannelInfo`（图标、名字），`UnitCastingDuration` / `UnitChannelDuration` → `SetTimerDuration` | `UNIT_SPELLCAST_START` / `_STOP` / `_FAILED` / `_INTERRUPTED` / `_CHANNEL_START` / `_CHANNEL_STOP`（只处理已绑定 token） | 只显示 |
@@ -256,6 +257,8 @@ NukeBox/
 6. ~~专精列~~ → 取消（已定）。
 
 ## 14. 验收标准
+
+- 用 `/nb test 40` 检查军阶列及奥山双列标题对齐。实战对照原生计分板，检查军阶刷新和未评级留空，包含受 PvP 限制的场景 **[待验证]**。
 
 - 模拟本人 GUID 不可读、阵营暂不可用及阵营恢复，核对友方数据独立更新、敌方仅在有记录时显示。实战中对照原生计分板的伤害和治疗字段 **[待验证]**。
 

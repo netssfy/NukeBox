@@ -24,6 +24,7 @@ local function FakeList(n, isAlly)
       carrier = not isAlly and i == 1,
       damageText = ns.Platform.Supports.ScoreTotals and ns.Platform.FormatScoreTotal(random(0, 650000)),
       healingText = ns.Platform.Supports.ScoreTotals and ns.Platform.FormatScoreTotal(random(0, 250000)),
+      rankText = ns.Platform.Supports.ScoreRank and ns.Platform.FormatScoreRank(random(0, 14)),
     }
   end
   table.sort(list, function(a, b)

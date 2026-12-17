@@ -32,6 +32,7 @@ P.Supports.HealthPercentText = UnitHealthPercent ~= nil and CurveConstants ~= ni
 P.Supports.FriendlyNameplates = true -- flipped to false at runtime by Markers
 P.Supports.BattlefieldMap = type(BattlefieldMap_ToggleUI) == "function"
 P.Supports.ScoreTotals = C_PvP ~= nil and C_PvP.GetScoreInfo ~= nil
+P.Supports.ScoreRank = P.Supports.ScoreTotals
 P.Supports.GraveyardTimer = type(GetAreaSpiritHealerTime) == "function"
   and type(UnitIsGhost) == "function" and C_PvP ~= nil and type(C_PvP.IsMatchComplete) == "function"
 P.GraveyardRangeEvents = {
@@ -382,6 +383,16 @@ function P.FormatScoreTotal(value)
   return "—"
 end
 
+function P.FormatScoreRank(value)
+  if issecretvalue and issecretvalue(value) then
+    if C_StringUtil and C_StringUtil.TruncateWhenZero and C_StringUtil.WrapString then
+      return C_StringUtil.WrapString(C_StringUtil.TruncateWhenZero(value), "R", "")
+    end
+  elseif type(value) == "number" and value > 0 then
+    return format("R%d", value)
+  end
+end
+
 function P.ReadScoreboard()
   if reasserting then return nil end
   if scoreFaction ~= ALL_TEAMS and not ScoreboardShown() then
@@ -409,6 +420,7 @@ function P.ReadScoreboard()
           faction = faction,
           damageText = P.FormatScoreTotal(row.damageDone),
           healingText = P.FormatScoreTotal(row.healingDone),
+          rankText = P.FormatScoreRank(row.honorLevel),
         }
       end
     end

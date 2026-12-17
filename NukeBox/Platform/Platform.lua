@@ -13,6 +13,7 @@ local addonName, ns = ...
 --   Supports.KeyCooldowns      player spell tracking is available
 --   Supports.BattlefieldMap    client provides a native battlefield map
 --   Supports.ScoreTotals       scoreboard damage and healing columns are available
+--   Supports.ScoreRank         scoreboard PvP rank column is available
 --   Supports.GraveyardTimer    client reports the local spirit healer countdown
 --   GraveyardRangeEvents       { enter = event, leave = event }
 --   CanShowGraveyardTimer()    plain bool; player is a ghost in an unfinished BG
@@ -44,8 +45,10 @@ local addonName, ns = ...
 --                               isEnemy may be nil until the player's BG faction is known.
 --                               canPrune is true only for a complete match roster.
 --                               Optional damageText and healingText may be secret.
+--                               Optional rankText may be secret. Pass it directly to SetText.
 --                               Pass these strings directly to FontString:SetText.
 --   FormatScoreTotal(value)     abbreviated scoreboard text; secret in, secret out
+--   FormatScoreRank(value)      rank text, or nil/empty for an unavailable rank
 --   ResetMatch()                forget cached per-match state (ally faction)
 --   UnitKey(unit)               roster key or nil
 --   IsMatchComplete()           bool

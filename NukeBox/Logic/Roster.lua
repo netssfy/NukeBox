@@ -42,6 +42,7 @@ function ns.Roster_Refresh()
     if r.isEnemy ~= nil then rec.isEnemy = r.isEnemy end
     rec.damageText = r.damageText
     rec.healingText = r.healingText
+    rec.rankText = r.rankText
     rec.seen = generation
   end
 
