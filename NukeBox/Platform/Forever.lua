@@ -51,21 +51,24 @@ local function plain(v)
 end
 
 P.Supports.QueueInviteTimer = type(GetMaxBattlefieldID) == "function"
-  and type(GetBattlefieldStatus) == "function"
+  and type(GetBattlefieldStatus) == "function" and type(GetBattlefieldPortExpiration) == "function"
 P.QueueInviteEvent = "UPDATE_BATTLEFIELD_STATUS"
 
 function P.ReadQueueInvites()
-  local invites = {}
+  local invites, hasPending = {}, false
   local count = plain(GetMaxBattlefieldID())
-  if type(count) ~= "number" then return nil end
+  if type(count) ~= "number" then return invites, hasPending end
   for slot = 1, count do
     local status, name = GetBattlefieldStatus(slot)
-    if issecretvalue and issecretvalue(status) then return nil end
-    if status == "confirm" then
-      invites[#invites + 1] = { slot = slot, name = plain(name) }
+    if plain(status) == "confirm" then
+      hasPending = true
+      local seconds = plain(GetBattlefieldPortExpiration(slot))
+      if type(seconds) == "number" and seconds > 0 then
+        invites[#invites + 1] = { slot = slot, name = plain(name), seconds = seconds }
+      end
     end
   end
-  return invites
+  return invites, hasPending
 end
 
 function P.IsBattlefieldMapShown()
@@ -116,10 +119,20 @@ P.Supports.KeyCooldowns = cooldownCategory and cooldownCategory.Essential ~= nil
   and C_Item and C_Item.GetItemNameByID and true or false
 P.Supports.CooldownVoice = C_VoiceChat and C_VoiceChat.GetTtsVoices
   and C_VoiceChat.SpeakText and true or false
+local GetDialogCVar = C_CVar and C_CVar.GetCVarBool or GetCVarBool
+local SetDialogCVar = C_CVar and C_CVar.SetCVar or SetCVar
+P.Supports.CooldownDialogSound = type(GetDialogCVar) == "function" and type(SetDialogCVar) == "function"
+function P.IsCooldownDialogSoundEnabled()
+  return GetDialogCVar("Sound_EnableDialog")
+end
+function P.SetCooldownDialogSound(enabled)
+  SetDialogCVar("Sound_EnableDialog", enabled and "1" or "0")
+end
 P.KeyCooldownEvents = {
   rebuild = { "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED",
     "PLAYER_SPECIALIZATION_CHANGED", "COOLDOWN_VIEWER_DATA_LOADED", "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" },
-  update = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "BAG_UPDATE_COOLDOWN" },
+  update = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELL_UPDATE_USABLE",
+    "BAG_UPDATE_COOLDOWN", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" },
 }
 
 local characterKey
@@ -142,9 +155,11 @@ function P.ReadKeyCooldownLayout()
   for _, id in ipairs(provider:GetOrderedCooldownIDs() or {}) do
     local info = plain(provider:GetCooldownInfoForID(id))
     local group = info and cooldownGroups[plain(info.category)]
-    if group and plain(info.isKnown) and not plain(info.isInvisible) then
+    if group and plain(info.isKnown) and not (CDM_HIDE_INVISIBLE_ITEMS and plain(info.isInvisible)) then
       local slot = plain(info.equipSlot)
-      local spellID = plain(info.overrideSpellID) or plain(info.spellID)
+      local baseSpellID = plain(info.spellID)
+      local chargeSpellID = plain(info.overrideSpellID) or baseSpellID
+      local spellID = plain(info.overrideTooltipSpellID) or chargeSpellID
       local itemID, name, texture
       if slot then
         itemID = plain(GetInventoryItemID("player", slot))
@@ -152,13 +167,16 @@ function P.ReadKeyCooldownLayout()
         name = itemID and plain(C_Item.GetItemNameByID(itemID))
       elseif spellID then
         local spell = plain(C_Spell.GetSpellInfo(spellID))
+        if not spell and chargeSpellID then spell = plain(C_Spell.GetSpellInfo(chargeSpellID)) end
+        if not spell and baseSpellID then spell = plain(C_Spell.GetSpellInfo(baseSpellID)) end
         name = spell and plain(spell.name)
         texture = spell and plain(spell.iconID)
       end
       if texture then
         local entries = layout[group]
         entries[#entries + 1] = {
-          id = id, spellID = spellID, slot = slot, itemID = itemID, name = name, texture = texture,
+          id = id, spellID = spellID, chargeSpellID = chargeSpellID, baseSpellID = baseSpellID,
+          charges = plain(info.charges), slot = slot, itemID = itemID, name = name, texture = texture,
         }
       end
     end
@@ -186,24 +204,106 @@ local function DurationValue(duration, method)
   if ok then return plain(value) end
 end
 
-local function RemainingTime(start, duration, rate)
+local function RemainingTime(start, duration)
   if type(start) ~= "number" or type(duration) ~= "number" then return nil end
-  if duration <= 0 then return 0 end
-  rate = type(rate) == "number" and rate > 0 and rate or 1
-  return math.max(0, start + duration / rate - GetTime())
+  if start <= 0 or duration <= 0 then return 0 end
+  return math.max(0, start + duration - GetTime())
 end
 
 local function IsSpellOnGCD(info)
-  local onGCD = plain(info.isOnGCD)
-  if onGCD ~= nil then return onGCD end
+  local rawOnGCD = info.isOnGCD
+  if IsSecret(rawOnGCD) then return nil end
+  if rawOnGCD ~= nil then return rawOnGCD end
   local gcd = plain(C_Spell.GetSpellCooldown(61304))
-  if not gcd then return nil end
-  if plain(gcd.isActive) == false then return false end
+  if not gcd or plain(gcd.isActive) == false then return false end
   local start, duration = plain(info.startTime), plain(info.duration)
   local gcdStart, gcdDuration = plain(gcd.startTime), plain(gcd.duration)
   if start and duration and gcdStart and gcdDuration then
     return math.abs(start - gcdStart) < 0.01 and math.abs(duration - gcdDuration) < 0.01
   end
+  -- The generated isOnGCD flag is optional. If the global cooldown itself
+  -- is active but its timing is unreadable, rely on the ignore-GCD duration.
+  if plain(gcd.isActive) ~= true then return false end
+end
+
+local function HasDuration(duration)
+  if IsSecret(duration) then return true end
+  return duration ~= nil
+end
+
+local function ReadDuration(duration)
+  if not HasDuration(duration) then return nil, nil end
+  local seconds = DurationValue(duration, "GetRemainingDuration")
+  local active = DurationValue(duration, "IsActive")
+  if active == false then return false, 0 end
+  if type(seconds) == "number" then
+    return seconds > 0, math.max(0, seconds)
+  end
+  if active == true then return true, nil end
+  if DurationValue(duration, "IsZero") == true then return false, 0 end
+  return nil, nil
+end
+
+local function ShowRawCooldown(widget, start, duration, rate, seconds)
+  widget:SetCooldown(start, duration, rate or 1)
+  return true, seconds
+end
+
+local function ReadSpellCooldown(widget, spellID)
+  local rawInfo = C_Spell.GetSpellCooldown(spellID)
+  local info = plain(rawInfo)
+  local duration = C_Spell.GetSpellCooldownDuration(spellID, true)
+  if not IsSecret(rawInfo) and not rawInfo and not HasDuration(duration) then return false, 0 end
+  local active, seconds = ReadDuration(duration)
+  local onGCD, rawSeconds, start, span, rate, reportedActive
+  if info then
+    onGCD = IsSpellOnGCD(info)
+    start, span, rate = plain(info.startTime), plain(info.duration), plain(info.modRate)
+    reportedActive = plain(info.isActive)
+    if onGCD == false then rawSeconds = RemainingTime(start, span) end
+  end
+
+  -- The ignore-GCD duration is more specific than the regular cooldown flags.
+  if active == true then
+    widget:SetCooldownFromDurationObject(duration, true)
+    return true, seconds or rawSeconds
+  end
+  if rawSeconds and rawSeconds > 0 and plain(info.isEnabled) ~= false then
+    return ShowRawCooldown(widget, start, span, rate, rawSeconds)
+  end
+  if active == false or rawSeconds == 0 or onGCD == true
+    or reportedActive == false or (info and plain(info.isEnabled) == false) then
+    return false, 0
+  end
+  if HasDuration(duration) and reportedActive == true and onGCD == false then
+    widget:SetCooldownFromDurationObject(duration, true)
+    return true, rawSeconds
+  end
+  return nil, nil
+end
+
+local function ReadChargeCooldown(widget, spellID, charges)
+  local available = charges and plain(charges.currentCharges)
+  if available and available > 0 then return false, 0 end
+  local start = charges and plain(charges.cooldownStartTime)
+  local span = charges and plain(charges.cooldownDuration)
+  local rate = charges and plain(charges.chargeModRate)
+  local rawSeconds = RemainingTime(start, span)
+  local duration = C_Spell.GetSpellChargeDuration(spellID)
+  local active, seconds = ReadDuration(duration)
+  if active == true then
+    widget:SetCooldownFromDurationObject(duration, true)
+    return true, seconds or rawSeconds
+  end
+  if rawSeconds and rawSeconds > 0 then
+    return ShowRawCooldown(widget, start, span, rate, rawSeconds)
+  end
+  if active == false or rawSeconds == 0 or (charges and plain(charges.isActive) == false) then return false, 0 end
+  if (available == 0 or (charges and plain(charges.isActive) == true)) and HasDuration(duration) then
+    widget:SetCooldownFromDurationObject(duration, true)
+    return true, nil
+  end
+  return nil, nil
 end
 
 function P.SetKeyCooldown(widget, entry)
@@ -219,51 +319,34 @@ function P.SetKeyCooldown(widget, entry)
     return ClearKeyCooldown(widget)
   end
 
-  local charges = plain(C_Spell.GetSpellCharges(entry.spellID))
-  local available = charges and plain(charges.currentCharges)
-  if available and available > 0 then return ClearKeyCooldown(widget) end
+  local chargeSpellID = entry.chargeSpellID or entry.spellID
+  local rawCharges = C_Spell.GetSpellCharges(chargeSpellID)
+  if not IsSecret(rawCharges) and not rawCharges and entry.charges
+    and entry.baseSpellID and entry.baseSpellID ~= chargeSpellID then
+    chargeSpellID = entry.baseSpellID
+    rawCharges = C_Spell.GetSpellCharges(chargeSpellID)
+  end
+  local charges = plain(rawCharges)
+  if charges or (entry.charges and IsSecret(rawCharges)) then
+    local active, seconds = ReadChargeCooldown(widget, chargeSpellID, charges)
+    if active then return active, seconds end
+    if active == false then return ClearKeyCooldown(widget) end
+    return UnknownKeyCooldown(widget)
+  end
 
-  local duration, remaining, active, onGCD
-  if charges then
-    duration = C_Spell.GetSpellChargeDuration(entry.spellID)
-    remaining = RemainingTime(plain(charges.cooldownStartTime), plain(charges.cooldownDuration),
-      plain(charges.chargeModRate))
-    if available == 0 then active = true end
-  else
-    local info = plain(C_Spell.GetSpellCooldown(entry.spellID))
-    if info then
-      onGCD = IsSpellOnGCD(info)
-      if plain(info.isActive) == false or plain(info.isEnabled) == false or onGCD == true then
-        return ClearKeyCooldown(widget)
-      end
-      active = plain(info.isActive)
+  -- A tooltip override, the cast spell and the base spell can point at different
+  -- cooldowns for a single configured entry.
+  local candidates = { entry.spellID, chargeSpellID, entry.baseSpellID }
+  local visited, uncertain = {}, false
+  for _, spellID in ipairs(candidates) do
+    if not visited[spellID] then
+      visited[spellID] = true
+      local active, seconds = ReadSpellCooldown(widget, spellID)
+      if active then return active, seconds end
+      if active == nil then uncertain = true end
     end
-    duration = C_Spell.GetSpellCooldownDuration(entry.spellID, true)
-    if not IsSecret(duration) and not duration then return ClearKeyCooldown(widget) end
-    -- Only use raw time for sorting if the API also confirms this is not the GCD.
-    if info and onGCD == false then
-      remaining = RemainingTime(plain(info.startTime), plain(info.duration), plain(info.modRate))
-    end
   end
-
-  local nativeActive = DurationValue(duration, "IsActive")
-  local seconds = DurationValue(duration, "GetRemainingDuration")
-  if seconds ~= nil then remaining = math.max(0, seconds) end
-  if DurationValue(duration, "IsZero") == true or nativeActive == false or remaining == 0 then
-    return ClearKeyCooldown(widget)
-  end
-  if nativeActive == true or (remaining and remaining > 0) then active = true end
-  if not active then return UnknownKeyCooldown(widget) end
-
-  -- The native duration ignores the GCD; without its activity signal, require
-  -- a readable remaining time or an explicit non-GCD cooldown state.
-  if not charges and nativeActive ~= true and not remaining then
-    if onGCD ~= false then return UnknownKeyCooldown(widget) end
-  end
-  if IsSecret(duration) or duration then
-    widget:SetCooldownFromDurationObject(duration, true)
-    return true, remaining
-  end
+  if uncertain then return UnknownKeyCooldown(widget) end
   return ClearKeyCooldown(widget)
 end
 
@@ -289,8 +372,17 @@ function P.CooldownVoiceError(status)
   return tostring(status or "未知")
 end
 
-function P.SpeakCooldown(text)
+function P.GetCooldownVoiceRate()
+  local settings = C_TTSSettings
+  local rate = settings and settings.GetSpeechRate and settings.GetSpeechRate() or 0
+  return math.max(-10, math.min(10, rate))
+end
+
+function P.SpeakCooldown(text, rate)
   if not P.Supports.CooldownVoice then return false, "客户端不支持文字转语音" end
+  if P.Supports.CooldownDialogSound and not P.IsCooldownDialogSoundEnabled() then
+    return false, "请开启游戏对话音效（Sound_EnableDialog）"
+  end
   local voices = C_VoiceChat.GetTtsVoices()
   if not voices or not voices[1] then return false, "没有可用的系统语音音色" end
 
@@ -305,7 +397,7 @@ function P.SpeakCooldown(text)
   end
   selected = selected or voices[1]
   if GetLocale() == "zhCN" and chinese and not IsChineseVoice(selected) then selected = chinese end
-  local rate = settings and settings.GetSpeechRate and settings.GetSpeechRate() or 0
+  rate = rate or P.GetCooldownVoiceRate()
   local volume = settings and settings.GetSpeechVolume and settings.GetSpeechVolume() or 85
   if volume <= 0 then volume = 85 end
   local ok, err = pcall(C_VoiceChat.SpeakText, selected.voiceID, text, rate, volume, false)

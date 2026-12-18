@@ -1,9 +1,12 @@
 local addonName, ns = ...
 
 local P = ns.Platform
-local SIZE, GAP, PADDING = 36, 6, 4
+local SIZE, GAP, PADDING = 38, 5, 5
+local ROW_HEIGHT, ROW_GAP, GROUP_PADDING, GRIP_HEIGHT = SIZE + 2 * PADDING, 3, 4, 18
+local ACCENT_WIDTH = 4
 local COLORS = { { 0.94, 0.28, 0.28 }, { 0.27, 0.58, 1 }, { 0.29, 0.80, 0.42 } }
-local bar, centerAnchor, centerPlaceholder
+local bar, centerAnchor, centerPlaceholder, groupGrip
+local groupMoving
 local rows = {}
 local voiceNames = {}
 local voicePending = false
@@ -19,10 +22,23 @@ function ns.KeyCooldowns_GetConfig()
   end
   local config = characters[key]
   if config.voice == nil then config.voice = true end
+  if config.voiceRate == nil then config.voiceRate = P.GetCooldownVoiceRate() end
   if config.locked == nil then config.locked = true end
   if config.centerLocked == nil then config.centerLocked = true end
   if config.centerDuration == nil then config.centerDuration = 2.5 end
-  config.positions = config.positions or {}
+  if not config.groupPosition and config.positions then
+    for i = 1, #COLORS do
+      local position = config.positions[i]
+      if position and position.x and position.y then
+        config.groupPosition = {
+          x = position.x - GROUP_PADDING / UIParent:GetWidth(),
+          y = position.y + (i * ROW_HEIGHT + (i - 1) * ROW_GAP + GROUP_PADDING) / UIParent:GetHeight(),
+        }
+        break
+      end
+    end
+    config.positions = nil
+  end
   return config
 end
 
@@ -38,7 +54,7 @@ local function QueueVoice(name)
     voiceNames = {}
     local current = ns.KeyCooldowns_GetConfig()
     if current and current.enabled and current.voice and #names > 0 then
-      local ok, detail = P.SpeakCooldown(table.concat(names, "、") .. "，已就绪")
+      local ok, detail = P.SpeakCooldown(table.concat(names, "、") .. "，已就绪", current.voiceRate)
       if not ok and not voiceErrorReported then
         ns.Print("冷却语音不可用：" .. detail)
       end
@@ -47,27 +63,63 @@ local function QueueVoice(name)
   end)
 end
 
-local function PlaceRow(row, position)
-  if row.moving then return end
-  row:ClearAllPoints()
+local function PlaceGroup()
+  if not bar or groupMoving then return end
+  local config = ns.KeyCooldowns_GetConfig()
+  local position = config and config.groupPosition
+  bar:ClearAllPoints()
   if position then
-    row:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT",
+    bar:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT",
       position.x * UIParent:GetWidth(), position.y * UIParent:GetHeight())
   else
-    row:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -(row.index - 1) * (SIZE + 2 * PADDING + GAP))
+    bar:SetPoint("TOP", UIParent, "BOTTOM", 0, 330)
   end
 end
 
-local function StopRowDrag(row)
-  if not row.moving then return end
-  row:StopMovingOrSizing()
-  row.moving = false
+local function StopGroupDrag()
+  if not groupMoving then return end
+  groupMoving = false
+  bar:StopMovingOrSizing()
+  bar:SetUserPlaced(false)
   local config = ns.KeyCooldowns_GetConfig()
-  local x, y = row:GetLeft(), row:GetBottom()
+  local x, y = bar:GetLeft(), bar:GetTop()
   if config and x and y then
-    config.positions[row.index] = { x = x / UIParent:GetWidth(), y = y / UIParent:GetHeight() }
-    PlaceRow(row, config.positions[row.index])
+    config.groupPosition = { x = x / UIParent:GetWidth(), y = y / UIParent:GetHeight() }
+    PlaceGroup()
   end
+end
+
+local function LayoutGroup()
+  if not bar then return end
+  local config = ns.KeyCooldowns_GetConfig()
+  local enabled = config and config.enabled
+  local unlocked = enabled and not config.locked
+  if not unlocked then StopGroupDrag() end
+  bar:EnableMouse(not not unlocked)
+  bar:SetFrameStrata(unlocked and "TOOLTIP" or "MEDIUM")
+  groupGrip:SetShown(not not unlocked)
+
+  local width = unlocked and 158 or 0
+  local visible = {}
+  for _, row in ipairs(rows) do
+    local shown = enabled and (row.hasItems or unlocked)
+    if shown then
+      visible[#visible + 1] = row
+      width = math.max(width, row.contentWidth)
+    end
+    row:SetShown(not not shown)
+    row.emptyHint:SetShown(not not (shown and not row.hasItems))
+  end
+
+  local top = GROUP_PADDING + (unlocked and GRIP_HEIGHT or 0)
+  for i, row in ipairs(visible) do
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", bar, "TOPLEFT", GROUP_PADDING, -top - (i - 1) * (ROW_HEIGHT + ROW_GAP))
+    row:SetWidth(width)
+  end
+  bar:SetWidth(math.max(1, width + 2 * GROUP_PADDING))
+  bar:SetHeight(math.max(1, top + #visible * (ROW_HEIGHT + ROW_GAP) - ROW_GAP + GROUP_PADDING))
+  bar:SetShown(#visible > 0)
 end
 
 local SortRow
@@ -105,6 +157,7 @@ local function AnimateIcon(icon, x, scale, alpha, duration, exiting)
       self:Hide()
       self.x = nil
       SortRow(self.row)
+      LayoutGroup()
     end
   end)
 end
@@ -134,15 +187,15 @@ SortRow = function(row, force)
     if left ~= right then return left < right end
     return a.order < b.order
   end)
-  local width = math.max(1, bar:GetWidth() - 2 * PADDING)
+  local width = math.max(1, math.min(740, UIParent:GetWidth() - 24) - 2 * GROUP_PADDING - 2 * PADDING - ACCENT_WIDTH)
   local iconsWidth = math.max(SIZE, #visible * (SIZE + GAP) - GAP)
   local scale = math.min(1, width / iconsWidth)
-  local rowWidth = 2 * PADDING + iconsWidth * scale
-  if exiting then rowWidth = math.max(rowWidth, row:GetWidth()) end
-  row:SetWidth(rowWidth)
-  row:SetShown(#visible > 0 or exiting or row.unlocked)
+  local rowWidth = 2 * PADDING + ACCENT_WIDTH + iconsWidth * scale
+  if exiting then rowWidth = math.max(rowWidth, row.contentWidth) end
+  row.contentWidth = rowWidth
+  row.hasItems = #visible > 0 or exiting
   for i, icon in ipairs(visible) do
-    local x = PADDING + ((i - 1) * (SIZE + GAP) + SIZE / 2) * scale
+    local x = PADDING + ACCENT_WIDTH + ((i - 1) * (SIZE + GAP) + SIZE / 2) * scale
     if force then
       StopIconMotion(icon)
       DrawIcon(icon, x, scale, 1)
@@ -159,21 +212,37 @@ end
 local function CreateIcon(parent)
   local icon = CreateFrame("Frame", nil, parent)
   icon:SetSize(SIZE, SIZE)
+  local backdrop = icon:CreateTexture(nil, "BACKGROUND")
+  backdrop:SetAllPoints()
+  backdrop:SetColorTexture(0.025, 0.03, 0.04, 1)
   local texture = icon:CreateTexture(nil, "ARTWORK")
-  texture:SetAllPoints()
+  texture:SetPoint("TOPLEFT", 1, -1)
+  texture:SetPoint("BOTTOMRIGHT", -1, 1)
   texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   icon.texture = texture
   local timer = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
-  timer:SetAllPoints()
+  timer:SetAllPoints(texture)
   timer:SetDrawEdge(false)
   timer:SetDrawBling(false)
   timer:SetHideCountdownNumbers(false)
+  if timer.SetSwipeColor then timer:SetSwipeColor(0, 0, 0, 0.62) end
   icon.timer = timer
+
+  local trim = CreateFrame("Frame", nil, icon)
+  trim:SetAllPoints()
+  trim:SetFrameLevel(timer:GetFrameLevel() + 1)
+  ns.AddBorder(trim, 1, 0.38, 0.42, 0.47, 0.9)
+  local glint = trim:CreateTexture(nil, "OVERLAY")
+  glint:SetPoint("TOPLEFT", 1, -1)
+  glint:SetPoint("TOPRIGHT", -1, -1)
+  glint:SetHeight(1)
+  glint:SetColorTexture(1, 1, 1, 0.18)
 
   return icon
 end
 
-local centerIcons, centerPool = {}, {}
+local centerAlert, centerPending
+local ShowPendingCenter
 local centerMoving
 
 local function PlaceCenter()
@@ -185,7 +254,7 @@ local function PlaceCenter()
     centerAnchor:SetPoint("CENTER", UIParent, "BOTTOMLEFT",
       position.x * UIParent:GetWidth(), position.y * UIParent:GetHeight())
   else
-    centerAnchor:SetPoint("CENTER", UIParent, "CENTER", 0, 75)
+    centerAnchor:SetPoint("CENTER", UIParent, "TOP", 0, -UIParent:GetHeight() * 0.25)
   end
 end
 
@@ -207,13 +276,9 @@ local function LayoutCenter()
   local unlocked = config and not config.centerLocked
   if not unlocked then StopCenterDrag() end
   centerAnchor:EnableMouse(not not unlocked)
-  centerAnchor:SetWidth(math.max(84, #centerIcons * 96 - 12))
-  centerPlaceholder:SetShown(not not unlocked and #centerIcons == 0)
-  centerAnchor:SetShown(#centerIcons > 0 or not not unlocked)
-  for i, alert in ipairs(centerIcons) do
-    alert:ClearAllPoints()
-    alert:SetPoint("CENTER", centerAnchor, "CENTER", (i - (#centerIcons + 1) / 2) * 96, 0)
-  end
+  local showing = centerAlert and centerAlert.active
+  centerPlaceholder:SetShown(not not unlocked and not showing)
+  centerAnchor:SetShown(not not (showing or unlocked))
 end
 
 function ns.KeyCooldowns_ApplyCenterSettings()
@@ -244,63 +309,132 @@ local function InitCenter()
   local bg = centerPlaceholder:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
   bg:SetColorTexture(0.04, 0.05, 0.07, 0.9)
-  ns.AddBorder(centerPlaceholder, 2, 1, 0.79, 0.34)
+  ns.AddBorder(centerPlaceholder, 1, 0.56, 0.64, 0.72, 0.8)
   local label = centerPlaceholder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   label:SetPoint("CENTER")
-  label:SetText("中央通知\n拖动定位")
+  label:SetText("冷却就绪提示\n拖动定位")
   ns.KeyCooldowns_ApplyCenterSettings()
 end
 
 local function CreateCenterAlert()
   local alert = CreateFrame("Frame", nil, centerAnchor)
-  alert:SetSize(80, 80)
-  alert.texture = alert:CreateTexture(nil, "ARTWORK")
-  alert.texture:SetAllPoints()
-  alert.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-  ns.AddBorder(alert, 3, 1, 0.79, 0.34)
+  alert:SetSize(72, 72)
+  alert:SetPoint("CENTER", centerAnchor, "CENTER")
+
+  local shadow = alert:CreateTexture(nil, "BACKGROUND", nil, -2)
+  shadow:SetPoint("TOPLEFT", -3, 3)
+  shadow:SetPoint("BOTTOMRIGHT", 3, -3)
+  shadow:SetColorTexture(0, 0, 0, 0.20)
+  local plate = alert:CreateTexture(nil, "BACKGROUND")
+  plate:SetAllPoints()
+  plate:SetColorTexture(0.035, 0.045, 0.06, 0.94)
+  ns.AddBorder(alert, 1, 0.62, 0.69, 0.76, 0.7)
+
+  local texture = alert:CreateTexture(nil, "ARTWORK")
+  texture:SetPoint("TOPLEFT", 4, -4)
+  texture:SetPoint("BOTTOMRIGHT", -4, 4)
+  texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  alert.texture = texture
+
+  local accent = alert:CreateTexture(nil, "OVERLAY")
+  accent:SetSize(22, 2)
+  accent:SetPoint("BOTTOM", 0, 1)
+  alert.accent = accent
+
+  local badge = CreateFrame("Frame", nil, alert)
+  badge:SetSize(25, 17)
+  badge:SetPoint("BOTTOMRIGHT", -4, 4)
+  badge:SetFrameLevel(alert:GetFrameLevel() + 2)
+  local background = badge:CreateTexture(nil, "BACKGROUND")
+  background:SetAllPoints()
+  background:SetColorTexture(0.025, 0.035, 0.05, 0.92)
+  ns.AddBorder(badge, 1, 0.58, 0.65, 0.72, 0.65)
+  local count = badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  count:SetPoint("CENTER")
+  badge.count = count
+  badge:Hide()
+  alert.badge = badge
+
   local motion = alert:CreateAnimationGroup()
   local grow = motion:CreateAnimation("Scale")
-  grow:SetScaleFrom(0.65, 0.65)
-  grow:SetScaleTo(1.12, 1.12)
+  grow:SetScaleFrom(0.86, 0.86)
+  grow:SetScaleTo(1, 1)
   grow:SetSmoothing("OUT")
   grow:SetDuration(0.18)
+  grow:SetOrder(1)
+  local fadeIn = motion:CreateAnimation("Alpha")
+  fadeIn:SetFromAlpha(0)
+  fadeIn:SetToAlpha(1)
+  fadeIn:SetSmoothing("OUT")
+  fadeIn:SetDuration(0.18)
+  fadeIn:SetOrder(1)
   local fade = motion:CreateAnimation("Alpha")
   fade:SetFromAlpha(1)
   fade:SetToAlpha(0)
+  fade:SetSmoothing("IN_OUT")
+  fade:SetOrder(2)
   alert.fade = fade
   motion:SetScript("OnFinished", function()
+    alert.active = false
     alert:Hide()
-    for i, current in ipairs(centerIcons) do
-      if current == alert then table.remove(centerIcons, i); break end
-    end
-    centerPool[#centerPool + 1] = alert
-    LayoutCenter()
+    if not ShowPendingCenter() then LayoutCenter() end
   end)
   alert.motion = motion
+  alert:Hide()
   return alert
 end
 
-local function PlayCenter(texture)
-  local alert = table.remove(centerPool) or CreateCenterAlert()
-  alert.texture:SetTexture(texture)
+ShowPendingCenter = function()
+  if not centerPending or not centerPending.ready or (centerAlert and centerAlert.active) then return false end
+  local batch = centerPending
+  centerPending = nil
+  centerAlert = centerAlert or CreateCenterAlert()
+  local alert = centerAlert
+  alert.texture:SetTexture(batch.texture)
+  local color = COLORS[batch.priority] or COLORS[1]
+  alert.accent:SetColorTexture(color[1], color[2], color[3], 0.85)
+  alert.badge:SetShown(batch.count > 1)
+  if batch.count > 1 then
+    alert.badge.count:SetFormattedText("+%d", batch.count - 1)
+  end
   local config = ns.KeyCooldowns_GetConfig()
   local duration = config and config.centerDuration or 2.5
   local fadeDuration = math.min(0.45, duration * 0.4)
-  alert.fade:SetStartDelay(duration - fadeDuration)
+  alert.fade:SetStartDelay(math.max(0, duration - 0.18 - fadeDuration))
   alert.fade:SetDuration(fadeDuration)
-  centerIcons[#centerIcons + 1] = alert
+  alert.active = true
   LayoutCenter()
   alert:Show()
   alert.motion:Play()
+  return true
+end
+
+local function PlayCenter(texture, priority)
+  priority = priority or 1
+  if centerPending then
+    centerPending.count = centerPending.count + 1
+    if priority < centerPending.priority then
+      centerPending.texture = texture
+      centerPending.priority = priority
+    end
+    return
+  end
+  local batch = { texture = texture, priority = priority, count = 1 }
+  centerPending = batch
+  C_Timer.After(0.18, function()
+    if centerPending ~= batch then return end
+    batch.ready = true
+    ShowPendingCenter()
+  end)
 end
 
 local function ClearCenter()
-  for _, alert in ipairs(centerIcons) do
-    alert.motion:Stop()
-    alert:Hide()
-    centerPool[#centerPool + 1] = alert
+  centerPending = nil
+  if centerAlert then
+    centerAlert.active = false
+    centerAlert.motion:Stop()
+    centerAlert:Hide()
   end
-  centerIcons = {}
   LayoutCenter()
 end
 
@@ -312,7 +446,7 @@ local function Finish(icon)
     icon.exiting = true
     AnimateIcon(icon, icon.x - 10, icon.scale * 0.65, 0, 0.30, true)
   end
-  PlayCenter(icon.entry.texture)
+  PlayCenter(icon.entry.texture, icon.row.priority)
   QueueVoice(icon.entry.name)
 end
 
@@ -325,6 +459,7 @@ local function AcquireIcon(row)
     if not icon.updating then
       Finish(icon)
       SortRow(row)
+      LayoutGroup()
     end
   end)
   return icon
@@ -346,7 +481,8 @@ local function SetRow(row, entries)
     local icon = previous[entry.id]
     if icon then
       previous[entry.id] = nil
-      if entry.spellID ~= icon.entry.spellID or entry.itemID ~= icon.entry.itemID
+      if entry.spellID ~= icon.entry.spellID or entry.chargeSpellID ~= icon.entry.chargeSpellID
+        or entry.baseSpellID ~= icon.entry.baseSpellID or entry.itemID ~= icon.entry.itemID
         or entry.slot ~= icon.entry.slot then
         ReleaseIcon(icon)
         icon = nil
@@ -383,27 +519,22 @@ local function UpdateTimers(rebuilding)
     end
     SortRow(row, rebuilding)
   end
+  LayoutGroup()
 end
 
 function ns.KeyCooldowns_Refresh()
   if not bar then return end
   LayoutCenter()
   PlaceCenter()
-  bar:SetWidth(math.min(740, UIParent:GetWidth() - 32))
+  PlaceGroup()
   local config = ns.KeyCooldowns_GetConfig()
   local layout = config and config.enabled and P.ReadKeyCooldownLayout()
   local count = 0
   for i, row in ipairs(rows) do
     SetRow(row, layout and layout[i] or {})
     count = count + #row.icons
-    local movable = config and config.enabled and not config.locked
-    if not movable then StopRowDrag(row) end
-    row.unlocked = not not movable
-    row.handle:EnableMouse(row.unlocked)
-    PlaceRow(row, config and config.positions[i])
   end
   if count == 0 then voiceNames = {}; ClearCenter() end
-  bar:SetShown(count > 0 or not not (config and config.enabled and not config.locked))
   UpdateTimers(true)
   ns.Controls_Refresh()
 end
@@ -411,7 +542,8 @@ end
 function ns.KeyCooldowns_TestVoice()
   local test = {}
   voiceTest = test
-  local ok, detail = P.SpeakCooldown("技能已就绪")
+  local config = ns.KeyCooldowns_GetConfig()
+  local ok, detail = P.SpeakCooldown("技能已就绪", config and config.voiceRate)
   if ok then
     ns.Print("已提交语音测试：" .. detail)
     C_Timer.After(5, function()
@@ -454,30 +586,53 @@ end
 function ns.KeyCooldowns_Init()
   InitCenter()
   bar = CreateFrame("Frame", nil, UIParent)
-  bar:SetPoint("BOTTOM", 0, 180)
-  bar:SetSize(500, 3 * (SIZE + 2 * PADDING + GAP))
+  bar:SetSize(158, 3 * ROW_HEIGHT + 2 * ROW_GAP + 2 * GROUP_PADDING)
+  bar:SetMovable(true)
+  bar:SetClampedToScreen(true)
+  bar:RegisterForDrag("LeftButton")
+  bar:SetScript("OnDragStart", function()
+    local config = ns.KeyCooldowns_GetConfig()
+    if config and config.enabled and not config.locked then
+      groupMoving = true
+      bar:StartMoving()
+    end
+  end)
+  bar:SetScript("OnDragStop", StopGroupDrag)
+  bar:SetScript("OnHide", StopGroupDrag)
+  PlaceGroup()
   bar:Hide()
+
+  local bg = bar:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(0.035, 0.045, 0.06, 0.88)
+  ns.AddBorder(bar, 1, 0.30, 0.34, 0.40, 0.9)
+
+  groupGrip = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  groupGrip:SetPoint("TOP", 0, -5)
+  groupGrip:SetText("拖动冷却组")
+  groupGrip:SetTextColor(0.77, 0.81, 0.88)
+
   for i, color in ipairs(COLORS) do
     local row = CreateFrame("Frame", nil, bar)
-    row.index = i
-    row:SetSize(SIZE + 2 * PADDING, SIZE + 2 * PADDING)
-    row:SetMovable(true)
-    row:SetClampedToScreen(true)
-    PlaceRow(row)
+    row:SetSize(SIZE + 2 * PADDING + ACCENT_WIDTH, ROW_HEIGHT)
+    row.contentWidth = row:GetWidth()
+    row.priority = i
 
-    local handle = CreateFrame("Button", nil, row)
-    handle:SetAllPoints()
-    handle:EnableMouse(false)
-    handle:RegisterForDrag("LeftButton")
-    handle:SetScript("OnDragStart", function()
-      row.moving = true
-      row:StartMoving()
-    end)
-    handle:SetScript("OnDragStop", function() StopRowDrag(row) end)
-    row:SetScript("OnHide", StopRowDrag)
-    ns.AddBorder(row, 2, color[1], color[2], color[3])
-    handle:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
-    row.handle = handle
+    local fill = row:CreateTexture(nil, "BACKGROUND")
+    fill:SetAllPoints()
+    fill:SetColorTexture(color[1] * 0.16, color[2] * 0.16, color[3] * 0.16, 0.75)
+    ns.AddBorder(row, 1, color[1], color[2], color[3], 0.62)
+    local accent = row:CreateTexture(nil, "ARTWORK")
+    accent:SetPoint("TOPLEFT", 1, -1)
+    accent:SetPoint("BOTTOMLEFT", 1, 1)
+    accent:SetWidth(ACCENT_WIDTH - 1)
+    accent:SetColorTexture(color[1], color[2], color[3], 0.95)
+
+    local hint = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("CENTER")
+    hint:SetText("· · ·")
+    hint:SetTextColor(color[1], color[2], color[3], 0.8)
+    row.emptyHint = hint
     row.icons, row.pool = {}, {}
     rows[i] = row
   end

@@ -19,9 +19,9 @@ local addonName, ns = ...
 --   CanShowGraveyardTimer()    plain bool; player is a ghost in an unfinished BG
 --   GraveyardSeconds()         plain positive number or nil
 --   GraveyardName()            plain localized name of a confident nearby match or nil
---   Supports.QueueInviteTimer  native queue invitation status is available
+--   Supports.QueueInviteTimer  native queue invitation expiration is available
 --   QueueInviteEvent          event for queue status changes
---   ReadQueueInvites()        plain confirmed { slot, name } array or nil if unreadable
+--   ReadQueueInvites()        plain { slot, name, seconds } array, hasPending boolean
 --   Supports.ObjectiveTimers   native objective POI data is available
 --   ObjectiveUpdateEvent       map POIs changed
 --   GetObjectiveBattleground() stable descriptor with title and fallback duration, or nil
@@ -34,11 +34,15 @@ local addonName, ns = ...
 --   KeyCooldownEvents          { rebuild = { event, ... }, update = { event, ... } }
 --   CharacterKey()             plain stable character key or nil
 --   ObserveKeyCooldownLayout(owner, callback) observes native layout edits
---   ReadKeyCooldownLayout()   three ordered arrays of plain entries (id, texture, optional name, spellID, slot, itemID)
+--   ReadKeyCooldownLayout()   three ordered arrays of plain entries (id, texture, optional name, spellID, chargeSpellID, baseSpellID, charges, slot, itemID)
 --   SetKeyCooldown(widget, entry) applies native timer; returns plain active boolean (nil if uncertain), optional plain remaining seconds
+--   Supports.CooldownDialogSound  game dialog sound setting is available
+--   IsCooldownDialogSoundEnabled() plain boolean
+--   SetCooldownDialogSound(enabled) updates the game dialog sound CVar
 --   CooldownVoiceEvents       { started = event, failed = event }
 --   CooldownVoiceError(status) plain diagnostic text for TTS failure
---   SpeakCooldown(text)       local TTS playback; returns submitted boolean and plain voice name or error
+--   GetCooldownVoiceRate()   current native speech rate or zero
+--   SpeakCooldown(text, rate)       local TTS playback; returns submitted boolean and plain voice name or error
 --   IsInBattleground()          bool
 --   Battlegrounds              list of descriptors { key, label, optional duration }
 --   GetBattleground()          current descriptor or nil

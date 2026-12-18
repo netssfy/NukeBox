@@ -2,7 +2,6 @@ local addonName, ns = ...
 
 local P = ns.Platform
 local WIDTH, HEIGHT, GAP = 220, 38, 4
-local INVITE_DURATION = 120
 local frame, refresh, moving
 
 local function CreateRow(parent, index)
@@ -50,7 +49,7 @@ local function UpdateRow(row, invite)
     r, g, b = 1, 0.60, 0.20
   end
   row.time:SetTextColor(r, g, b)
-  row.bar:SetMinMaxValues(0, INVITE_DURATION)
+  row.bar:SetMinMaxValues(0, invite.maxSeconds)
   row.bar:SetValue(invite.seconds)
   row.bar:SetStatusBarColor(r, g, b)
   row:Show()
@@ -111,47 +110,20 @@ function ns.QueueTimer_Init()
   placeholder:Hide()
 
   local rows, ticker = {}, nil
-  local active = {}
-  local saved = NukeBoxDB.queueTimer.invites or {}
-
-  local function ReadInvites()
-    local snapshot = P.ReadQueueInvites()
-    if not snapshot then return end
-
-    local now, serverNow = GetTime(), GetServerTime()
-    local nextActive, nextSaved = {}, {}
-    for _, invite in ipairs(snapshot) do
-      local entry = active[invite.slot]
-      if not entry or (invite.name and entry.name and invite.name ~= entry.name) then
-        local previous = saved[invite.slot]
-        local expires = serverNow + INVITE_DURATION
-        local deadline = now + INVITE_DURATION
-        if previous and previous.name == invite.name then
-          expires = previous.expires
-          deadline = now + math.min(INVITE_DURATION, expires - serverNow)
-        end
-        entry = { slot = invite.slot, name = invite.name, deadline = deadline, expires = expires }
-      end
-      entry.name = invite.name or entry.name
-      nextActive[invite.slot] = entry
-      nextSaved[invite.slot] = { name = entry.name, expires = entry.expires }
-    end
-    active, saved = nextActive, nextSaved
-    NukeBoxDB.queueTimer.invites = saved
-  end
-
+  local maximums = {}
+  NukeBoxDB.queueTimer.invites = nil
   refresh = function()
     local config = NukeBoxDB.queueTimer
-    local invites = {}
-    if config.enabled then
-      local now = GetTime()
-      for _, entry in pairs(active) do
-        local seconds = entry.deadline - now
-        if seconds > 0 then
-          invites[#invites + 1] = { slot = entry.slot, name = entry.name, seconds = seconds }
-        end
-      end
+    local invites, hasPending = {}, false
+    if config.enabled then invites, hasPending = P.ReadQueueInvites() end
+    local observed = {}
+    for _, invite in ipairs(invites) do
+      local previous = maximums[invite.slot]
+      local maximum = previous and previous.name == invite.name and previous.seconds or 0
+      invite.maxSeconds = math.max(maximum, invite.seconds)
+      observed[invite.slot] = { name = invite.name, seconds = invite.maxSeconds }
     end
+    maximums = observed
     table.sort(invites, function(a, b)
       if a.seconds ~= b.seconds then return a.seconds < b.seconds end
       return a.slot < b.slot
@@ -168,9 +140,9 @@ function ns.QueueTimer_Init()
     frame:SetHeight(math.max(HEIGHT, #invites * (HEIGHT + GAP) - GAP))
     frame:SetShown(#invites > 0 or unlocked)
 
-    if #invites > 0 and not ticker then
+    if hasPending and not ticker then
       ticker = C_Timer.NewTicker(0.2, refresh)
-    elseif #invites == 0 and ticker then
+    elseif not hasPending and ticker then
       ticker:Cancel()
       ticker = nil
     end
@@ -178,10 +150,6 @@ function ns.QueueTimer_Init()
 
   frame:RegisterEvent(P.QueueInviteEvent)
   frame:RegisterEvent("PLAYER_ENTERING_WORLD")
-  frame:SetScript("OnEvent", function()
-    ReadInvites()
-    refresh()
-  end)
-  ReadInvites()
+  frame:SetScript("OnEvent", refresh)
   refresh()
 end
