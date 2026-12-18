@@ -20,7 +20,7 @@ local IsInRaid, GetNumGroupMembers = IsInRaid, GetNumGroupMembers
 local GetNumBattlefieldScores, SetBattlefieldScoreFaction = GetNumBattlefieldScores, SetBattlefieldScoreFaction
 local RequestBattlefieldScoreData = RequestBattlefieldScoreData
 local C_PvP, C_NamePlate, C_ClassColor = C_PvP, C_NamePlate, C_ClassColor
-local C_Spell, C_SpellBook = C_Spell, C_SpellBook
+local C_Spell = C_Spell
 local C_Map, C_DeathInfo = C_Map, C_DeathInfo
 local C_AreaPoiInfo = C_AreaPoiInfo
 local C_ChatInfo = C_ChatInfo
@@ -80,13 +80,30 @@ function P.ObserveBattlefieldMap(onChange)
   end)
 end
 
-P.Supports.KeyCooldowns = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetBaseSpell
-  and C_Spell.GetOverrideSpell and C_Spell.IsSpellPassive and C_Spell.GetSpellCooldownDuration
-  and C_Spell.GetSpellCharges and C_Spell.GetSpellChargeDuration
-  and C_SpellBook and C_SpellBook.IsSpellKnown and true or false
+local cooldownCategory = Enum and Enum.CooldownViewerCategory
+local cooldownGroups = {}
+if cooldownCategory and cooldownCategory.Essential ~= nil and cooldownCategory.Utility ~= nil then
+  cooldownGroups[cooldownCategory.Essential] = 1
+  cooldownGroups[cooldownCategory.Utility] = 2
+  for _, name in ipairs({ "EquipSlotEssential", "SpecAgnosticEssential" }) do
+    local category = cooldownCategory[name]
+    if category then cooldownGroups[category] = 3 end
+  end
+end
+
+P.Supports.KeyCooldowns = cooldownCategory and cooldownCategory.Essential ~= nil
+  and cooldownCategory.Utility ~= nil and C_CooldownViewer and C_Spell
+  and CooldownViewerSettings and CooldownViewerSettings.GetDataProvider
+  and C_Spell.GetSpellInfo and C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldownDuration
+  and C_Spell.GetSpellCharges and C_Spell.GetSpellChargeDuration and EventRegistry
+  and GetInventoryItemID and GetInventoryItemTexture and GetInventoryItemCooldown
+  and C_Item and C_Item.GetItemNameByID and true or false
+P.Supports.CooldownVoice = C_VoiceChat and C_VoiceChat.GetTtsVoices
+  and C_VoiceChat.SpeakText and true or false
 P.KeyCooldownEvents = {
-  rebuild = { "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" },
-  update = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES" },
+  rebuild = { "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED", "COOLDOWN_VIEWER_DATA_LOADED", "COOLDOWN_VIEWER_SPELL_OVERRIDE_UPDATED" },
+  update = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "BAG_UPDATE_COOLDOWN" },
 }
 
 local characterKey
@@ -95,43 +112,162 @@ function P.CharacterKey()
   return characterKey
 end
 
-function P.KeySpellInfo(id)
-  local castID = plain(C_Spell.GetOverrideSpell(id)) or id
-  local info = plain(C_Spell.GetSpellInfo(castID))
-  if not info then return end
-  local known = plain(C_SpellBook.IsSpellKnown(castID))
-  local passive = plain(C_Spell.IsSpellPassive(castID))
-  return plain(info.name), plain(info.iconID), known and passive == false and castID or nil
+function P.ObserveKeyCooldownLayout(owner, callback)
+  EventRegistry:RegisterCallback("CooldownViewerSettings.OnDataChanged", callback, owner)
 end
 
-function P.ResolveKeySpell(input)
-  local info = plain(C_Spell.GetSpellInfo(input))
-  local id = info and plain(info.spellID)
-  if not id then return nil end
-  id = plain(C_Spell.GetBaseSpell(id)) or id
-  local _, _, castID = P.KeySpellInfo(id)
-  if castID then return id end
-end
-
-function P.SetKeySpellCooldown(widget, castID)
-  local duration
-  local rawCharges = C_Spell.GetSpellCharges(castID)
-  if issecretvalue and issecretvalue(rawCharges) then
-    duration = C_Spell.GetSpellChargeDuration(castID)
-  elseif rawCharges then
-    local charges = plain(rawCharges.currentCharges)
-    if charges and charges > 0 then
-      widget:Clear()
-      return
+function P.ReadKeyCooldownLayout()
+  local settings = CooldownViewerSettings
+  local provider = settings and settings.GetDataProvider and settings:GetDataProvider()
+  if not provider or not provider.GetOrderedCooldownIDs or not provider.GetCooldownInfoForID then
+    return nil
+  end
+  local layout = { {}, {}, {} }
+  for _, id in ipairs(provider:GetOrderedCooldownIDs() or {}) do
+    local info = plain(provider:GetCooldownInfoForID(id))
+    local group = info and cooldownGroups[plain(info.category)]
+    if group and plain(info.isKnown) and not plain(info.isInvisible) then
+      local slot = plain(info.equipSlot)
+      local spellID = plain(info.overrideSpellID) or plain(info.spellID)
+      local itemID, name, texture
+      if slot then
+        itemID = plain(GetInventoryItemID("player", slot))
+        texture = plain(GetInventoryItemTexture("player", slot))
+        name = itemID and plain(C_Item.GetItemNameByID(itemID))
+      elseif spellID then
+        local spell = plain(C_Spell.GetSpellInfo(spellID))
+        name = spell and plain(spell.name)
+        texture = spell and plain(spell.iconID)
+      end
+      if texture then
+        local entries = layout[group]
+        entries[#entries + 1] = {
+          id = id, spellID = spellID, slot = slot, itemID = itemID, name = name, texture = texture,
+        }
+      end
     end
-    duration = C_Spell.GetSpellChargeDuration(castID)
   end
-  if not duration then duration = C_Spell.GetSpellCooldownDuration(castID, true) end
-  if duration then
-    widget:SetCooldownFromDurationObject(duration, true)
+  return layout
+end
+
+local function IsSecret(value)
+  return issecretvalue and issecretvalue(value)
+end
+
+local function ClearKeyCooldown(widget)
+  widget:Clear()
+  return false, 0
+end
+
+local function UnknownKeyCooldown(widget)
+  widget:Clear()
+  return nil, nil
+end
+
+local function DurationValue(duration, method)
+  if IsSecret(duration) or not duration or not duration[method] then return nil end
+  local ok, value = pcall(duration[method], duration)
+  if ok then return plain(value) end
+end
+
+local function RemainingTime(start, duration, rate)
+  if type(start) ~= "number" or type(duration) ~= "number" then return nil end
+  if duration <= 0 then return 0 end
+  rate = type(rate) == "number" and rate > 0 and rate or 1
+  return math.max(0, start + duration / rate - GetTime())
+end
+
+local function IsSpellOnGCD(info)
+  local onGCD = plain(info.isOnGCD)
+  if onGCD ~= nil then return onGCD end
+  local gcd = plain(C_Spell.GetSpellCooldown(61304))
+  if not gcd then return nil end
+  if plain(gcd.isActive) == false then return false end
+  local start, duration = plain(info.startTime), plain(info.duration)
+  local gcdStart, gcdDuration = plain(gcd.startTime), plain(gcd.duration)
+  if start and duration and gcdStart and gcdDuration then
+    return math.abs(start - gcdStart) < 0.01 and math.abs(duration - gcdDuration) < 0.01
+  end
+end
+
+function P.SetKeyCooldown(widget, entry)
+  if entry.slot then
+    local start, duration, enabled, onGCD = GetInventoryItemCooldown("player", entry.slot)
+    if plain(onGCD) or plain(enabled) == 0 then return ClearKeyCooldown(widget) end
+    local remaining = RemainingTime(plain(start), plain(duration))
+    if remaining and remaining > 0 then
+      widget:SetCooldown(start, duration)
+      return true, remaining
+    end
+    if remaining == nil then return UnknownKeyCooldown(widget) end
+    return ClearKeyCooldown(widget)
+  end
+
+  local charges = plain(C_Spell.GetSpellCharges(entry.spellID))
+  local available = charges and plain(charges.currentCharges)
+  if available and available > 0 then return ClearKeyCooldown(widget) end
+
+  local duration, remaining, active, onGCD
+  if charges then
+    duration = C_Spell.GetSpellChargeDuration(entry.spellID)
+    remaining = RemainingTime(plain(charges.cooldownStartTime), plain(charges.cooldownDuration),
+      plain(charges.chargeModRate))
+    if available == 0 then active = true end
   else
-    widget:Clear()
+    local info = plain(C_Spell.GetSpellCooldown(entry.spellID))
+    if info then
+      onGCD = IsSpellOnGCD(info)
+      if plain(info.isActive) == false or plain(info.isEnabled) == false or onGCD == true then
+        return ClearKeyCooldown(widget)
+      end
+      active = plain(info.isActive)
+    end
+    duration = C_Spell.GetSpellCooldownDuration(entry.spellID, true)
+    if not IsSecret(duration) and not duration then return ClearKeyCooldown(widget) end
+    -- Only use raw time for sorting if the API also confirms this is not the GCD.
+    if info and onGCD == false then
+      remaining = RemainingTime(plain(info.startTime), plain(info.duration), plain(info.modRate))
+    end
   end
+
+  local nativeActive = DurationValue(duration, "IsActive")
+  local seconds = DurationValue(duration, "GetRemainingDuration")
+  if seconds ~= nil then remaining = math.max(0, seconds) end
+  if DurationValue(duration, "IsZero") == true or nativeActive == false or remaining == 0 then
+    return ClearKeyCooldown(widget)
+  end
+  if nativeActive == true or (remaining and remaining > 0) then active = true end
+  if not active then return UnknownKeyCooldown(widget) end
+
+  -- The native duration ignores the GCD; without its activity signal, require
+  -- a readable remaining time or an explicit non-GCD cooldown state.
+  if not charges and nativeActive ~= true and not remaining then
+    if onGCD ~= false then return UnknownKeyCooldown(widget) end
+  end
+  if IsSecret(duration) or duration then
+    widget:SetCooldownFromDurationObject(duration, true)
+    return true, remaining
+  end
+  return ClearKeyCooldown(widget)
+end
+
+function P.SpeakCooldown(text)
+  local voices = C_VoiceChat.GetTtsVoices()
+  if not voices or not voices[1] then return end
+  local settings = C_TTSSettings
+  local standard = Enum.TtsVoiceType and Enum.TtsVoiceType.Standard
+  local preferred = settings and settings.GetVoiceOptionID and standard
+    and settings.GetVoiceOptionID(standard)
+  local voiceID = voices[1].voiceID
+  for _, voice in ipairs(voices) do
+    if voice.voiceID == preferred then
+      voiceID = preferred
+      break
+    end
+  end
+  local rate = settings and settings.GetSpeechRate and settings.GetSpeechRate() or 0
+  local volume = settings and settings.GetSpeechVolume and settings.GetSpeechVolume() or 85
+  C_VoiceChat.SpeakText(voiceID, text, rate, volume, false)
 end
 
 -- Forever names are "First<SEP>Surname" without realms (BGEFixed Main.lua 66-68, 158-190).
@@ -253,6 +389,8 @@ function P.SendObjectiveChat(message)
   if not (C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then
     if pcall(C_ChatInfo.SendChatMessage, message, "INSTANCE_CHAT") then return "sent" end
   end
+  local openChat = ChatFrameUtil and ChatFrameUtil.OpenChat or ChatFrame_OpenChat
+  if openChat and pcall(openChat, "/i " .. message) then return "draft" end
   return "blocked"
 end
 

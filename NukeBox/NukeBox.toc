@@ -3,6 +3,7 @@
 ## Notes: Battleground enemy/ally panels and class markers
 ## Version: 0.1.0
 ## SavedVariables: NukeBoxDB
+## OptionalDeps: Blizzard_CooldownViewer
 
 Platform/Platform.lua
 Platform/Forever.lua

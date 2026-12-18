@@ -3,7 +3,6 @@ local addonName, ns = ...
 local Settings = Settings
 local category
 local pages = {}
-local cooldownPage
 
 local function Label(parent, template, text, x, y)
   local label = parent:CreateFontString(nil, "ARTWORK", template)
@@ -93,127 +92,22 @@ function ns.Options_Refresh()
   end
 end
 
-function ns.Options_RefreshKeyCooldowns()
-  if cooldownPage and cooldownPage:IsVisible() then
-    for _, refresh in ipairs(cooldownPage.refresh) do refresh() end
-  end
-end
-
 local function CreateKeyCooldownsPage()
-  local page = Page("NukeBox · 关键技能", "为当前角色添加已学会的技能。屏幕下方会显示冷却。")
-  local enabled = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
-  enabled:SetPoint("TOPLEFT", 16, -76)
-  Label(enabled, "GameFontHighlight", "显示关键技能冷却", 36, -9)
-  enabled:SetScript("OnClick", function(self)
-    local config = ns.KeyCooldowns_GetConfig()
-    if not config then return end
-    config.enabled = not not self:GetChecked()
-    ns.KeyCooldowns_Refresh()
-  end)
-  Label(page, "GameFontHighlight", "技能名或 ID", 20, -119)
-  local input = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
-  input:SetSize(170, 24)
-  input:SetPoint("TOPLEFT", 117, -113)
-  input:SetAutoFocus(false)
-  input:SetMaxLetters(100)
-  input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  local add = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-  add:SetSize(68, 24)
-  add:SetPoint("LEFT", input, "RIGHT", 8, 0)
-  add:SetText("添加")
-  local feedback = Label(page, "GameFontHighlightSmall", "", 20, -145)
-  local function AddSpell()
-    local message = ns.KeyCooldowns_Add(input:GetText())
-    feedback:SetText(message or "")
-    if message then return end
-    input:SetText("")
-    input:ClearFocus()
-    ns.Options_RefreshKeyCooldowns()
+  local page = Page("NukeBox · 关键技能", "队列随游戏原生「冷却设置」的当前布局更新。")
+  Check(page, "显示个人冷却队列", ns.KeyCooldowns_GetConfig, "enabled", ns.KeyCooldowns_Refresh)
+  Check(page, "锁定队列位置（解锁后拖动队列框）", ns.KeyCooldowns_GetConfig, "locked", ns.KeyCooldowns_Refresh)
+  if ns.Platform.Supports.CooldownVoice then
+    Check(page, "冷却就绪语音", ns.KeyCooldowns_GetConfig, "voice")
   end
-  add:SetScript("OnClick", AddSpell)
-  input:SetScript("OnEnterPressed", AddSpell)
 
-  Label(page, "GameFontHighlight", "结束动效", 20, -178)
-  local function SelectedStyle()
-    local config = ns.KeyCooldowns_GetConfig()
-    return config and config.finishStyle or "none"
-  end
-  local function SelectStyle(style)
-    local config = ns.KeyCooldowns_GetConfig()
-    if config then config.finishStyle = style end
-  end
-  local dropdown = CreateFrame("DropdownButton", nil, page, "WowStyle1DropdownTemplate")
-  dropdown:SetSize(146, 25)
-  dropdown:SetPoint("TOPLEFT", 113, -171)
-  dropdown:SetDefaultText(ns.KeyCooldowns_Styles[1].label)
-  dropdown:SetupMenu(function(_, menu)
-    for _, style in ipairs(ns.KeyCooldowns_Styles) do
-      menu:CreateRadio(style.label, function(value) return SelectedStyle() == value end, SelectStyle, style.key)
-    end
-  end)
-  local previewButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-  previewButton:SetSize(68, 24)
-  previewButton:SetPoint("LEFT", dropdown, "RIGHT", 8, 0)
-  previewButton:SetText("预览")
+  local button = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+  button:SetSize(82, 25)
+  button:SetPoint("TOPLEFT", 20, page.y - 8)
+  button:SetText("预览")
   local preview = ns.KeyCooldowns_CreatePreview(page)
-  preview:SetPoint("LEFT", previewButton, "RIGHT", 12, 0)
-  previewButton:SetScript("OnClick", function()
-    ns.KeyCooldowns_PlayPreview(preview, SelectedStyle())
-  end)
-
-  local rows = {}
-  local countLabel = Label(page, "GameFontNormal", "", 20, -214)
-  for index = 1, ns.KeyCooldowns_MaxSpells do
-    local row = CreateFrame("Frame", nil, page)
-    local secondColumn = index > 6
-    local y = -237 - ((index - 1) % 6) * 27
-    row:SetPoint("TOPLEFT", page, secondColumn and "TOP" or "TOPLEFT", secondColumn and 6 or 20, y)
-    row:SetPoint("RIGHT", page, secondColumn and "RIGHT" or "CENTER", -12, 0)
-    row:SetHeight(24)
-    local icon = row:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(20, 20)
-    icon:SetPoint("LEFT")
-    local remove = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-    remove:SetSize(44, 22)
-    remove:SetPoint("RIGHT")
-    remove:SetText("移除")
-    local name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    name:SetPoint("LEFT", icon, "RIGHT", 5, 0)
-    name:SetPoint("RIGHT", remove, "LEFT", -4, 0)
-    name:SetJustifyH("LEFT")
-    name:SetWordWrap(false)
-    remove:SetScript("OnClick", function()
-      local config = ns.KeyCooldowns_GetConfig()
-      if not config or not config.spells[index] then return end
-      table.remove(config.spells, index)
-      feedback:SetText("")
-      ns.KeyCooldowns_Refresh()
-      ns.Options_RefreshKeyCooldowns()
-    end)
-    rows[index] = { frame = row, icon = icon, name = name }
-  end
-
-  page.refresh[1] = function()
-    local config = ns.KeyCooldowns_GetConfig()
-    local spells = config and config.spells
-    enabled:SetChecked(config and config.enabled or false)
-    enabled:SetEnabled(config ~= nil)
-    add:SetEnabled(config ~= nil)
-    dropdown:SetEnabled(config ~= nil)
-    dropdown:GenerateMenu()
-    countLabel:SetText(spells and string.format("已添加 %d / %d", #spells, #rows) or "角色数据尚未就绪")
-    for index, row in ipairs(rows) do
-      local id = spells and spells[index]
-      if id then
-        local name, texture, castID = ns.Platform.KeySpellInfo(id)
-        row.name:SetText((name or tostring(id)) .. (castID and "" or "（未学会）"))
-        row.icon:SetTexture(texture or 134400)
-      end
-      row.frame:SetShown(id ~= nil)
-    end
-  end
+  preview:SetPoint("LEFT", button, "RIGHT", 14, 0)
+  button:SetScript("OnClick", function() ns.KeyCooldowns_PlayPreview(preview) end)
   Settings.RegisterCanvasLayoutSubcategory(category, page, "关键技能")
-  return page
 end
 
 local function AddBattlegroundPages()
@@ -270,7 +164,7 @@ function ns.Options_Init()
   Color(page, "敌方边框颜色", "enemyColor", Markers, markers)
   Color(page, "友方边框颜色", "allyColor", Markers, markers)
   Settings.RegisterCanvasLayoutSubcategory(category, page, "职业标记")
-  if ns.Platform.Supports.KeyCooldowns then cooldownPage = CreateKeyCooldownsPage() end
+  if ns.Platform.Supports.KeyCooldowns then CreateKeyCooldownsPage() end
 end
 
 function ns.Options_Open()

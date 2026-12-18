@@ -10,7 +10,7 @@ local addonName, ns = ...
 --   Supports.CastDuration       Unit*Duration + StatusBar:SetTimerDuration
 --   Supports.HealthPercentText  UnitHealthPercent with a 0..100 curve
 --   Supports.FriendlyNameplates friendly plates are addon-accessible (runtime)
---   Supports.KeyCooldowns      player spell tracking is available
+--   Supports.KeyCooldowns      native player cooldown tracking is available
 --   Supports.BattlefieldMap    client provides a native battlefield map
 --   Supports.ScoreTotals       scoreboard damage and healing columns are available
 --   Supports.ScoreRank         scoreboard PvP rank column is available
@@ -22,7 +22,7 @@ local addonName, ns = ...
 --   Supports.ObjectiveTimers   native objective POI data is available
 --   ObjectiveUpdateEvent       map POIs changed
 --   Supports.ObjectiveChat    native instance chat is available
---   SendObjectiveChat(text)   from a click, returns "sent", "noInstance", or "blocked"
+--   SendObjectiveChat(text)   from a click, returns "sent", "draft", "noInstance", or "blocked"
 --   GetObjectiveBattleground() stable descriptor with title and fallback duration, or nil
 --   ObjectiveMatchElapsed()   plain elapsed seconds for the objective match, or nil
 --   ReadBattlegroundObjectives(battleground) map of localized name to objective, or nil
@@ -32,9 +32,10 @@ local addonName, ns = ...
 --   ObserveBattlefieldMap(fn)  invoke fn when the native map opens or closes
 --   KeyCooldownEvents          { rebuild = { event, ... }, update = { event, ... } }
 --   CharacterKey()             plain stable character key or nil
---   ResolveKeySpell(input)     plain canonical spell ID for a known active spell or nil
---   KeySpellInfo(id)            plain name, icon, usable spell ID (nil when unlearned)
---   SetKeySpellCooldown(widget, castID) applies native timer (may contain secrets)
+--   ObserveKeyCooldownLayout(owner, callback) observes native layout edits
+--   ReadKeyCooldownLayout()   three ordered arrays of plain entries (id, texture, optional name, spellID, slot, itemID)
+--   SetKeyCooldown(widget, entry) applies native timer; returns plain active boolean (nil if uncertain), optional plain remaining seconds
+--   SpeakCooldown(text)       local TTS playback when Supports.CooldownVoice is true
 --   IsInBattleground()          bool
 --   Battlegrounds              list of descriptors { key, label, optional duration }
 --   GetBattleground()          current descriptor or nil

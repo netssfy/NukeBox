@@ -63,7 +63,7 @@ local function CreateRow(parent, index, onAnnounce)
   if P.Supports.ObjectiveChat then
     row:RegisterForClicks("LeftButtonUp")
     row:SetScript("OnClick", function()
-      if IsShiftKeyDown() then onAnnounce(row.entry) end
+      if IsAltKeyDown() or IsShiftKeyDown() then onAnnounce(row.entry) end
     end)
     local button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
     button:SetSize(55, ROW_HEIGHT)
@@ -197,6 +197,8 @@ function ns.ObjectiveTimers_Init(anchor)
     local result = P.SendObjectiveChat(message)
     if result == "noInstance" then
       ns.Print("当前没有副本频道。")
+    elseif result == "draft" then
+      ns.Print("已填入副本聊天框，按回车发送。")
     elseif result == "blocked" then
       ShowCopyBox("/i " .. message)
     end

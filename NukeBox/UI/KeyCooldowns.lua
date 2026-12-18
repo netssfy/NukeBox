@@ -1,226 +1,408 @@
 local addonName, ns = ...
 
 local P = ns.Platform
-local ICON_SIZE, GAP = 38, 5
+local SIZE, GAP, PADDING = 36, 6, 4
+local COLORS = { { 0.94, 0.28, 0.28 }, { 0.27, 0.58, 1 }, { 0.29, 0.80, 0.42 } }
 local bar
-local icons = {}
-ns.KeyCooldowns_MaxSpells = 12
-ns.KeyCooldowns_Styles = {
-  { key = "none", label = "仅倒数" },
-  { key = "pulse", label = "图标脉冲" },
-  { key = "border", label = "金色闪边" },
-  { key = "center", label = "中央弹出" },
-}
+local rows = {}
+local voiceNames = {}
+local voicePending = false
 
 function ns.KeyCooldowns_GetConfig()
   local key = P.CharacterKey()
   if not key then return nil end
   local characters = NukeBoxDB.cooldowns.characters
   if not characters[key] then
-    characters[key] = { enabled = true, spells = {}, finishStyle = "none" }
+    characters[key] = { enabled = true, voice = true }
   end
-  return characters[key]
+  local config = characters[key]
+  if config.voice == nil then config.voice = true end
+  if config.locked == nil then config.locked = true end
+  config.positions = config.positions or {}
+  return config
 end
 
-function ns.KeyCooldowns_Add(text)
+local function QueueVoice(name)
   local config = ns.KeyCooldowns_GetConfig()
-  if not config then return "角色数据尚未就绪。" end
-  local input = text:match("^%s*(.-)%s*$")
-  if input == "" then return "请输入技能名或技能 ID。" end
-  if input:match("^%d+$") then
-    input = tonumber(input)
-    if not input or input < 1 or input > 2147483647 then return "技能 ID 无效。" end
-  end
-  local id = P.ResolveKeySpell(input)
-  if not id then return "请输入当前角色已学会的主动技能。" end
-  for _, saved in ipairs(config.spells) do
-    if saved == id then return "该技能已在列表中。" end
-  end
-  if #config.spells >= ns.KeyCooldowns_MaxSpells then return "关键技能列表已满。" end
-  table.insert(config.spells, id)
-  ns.KeyCooldowns_Refresh()
+  if not P.Supports.CooldownVoice or not config or not config.voice or not name then return end
+  voiceNames[#voiceNames + 1] = name
+  if voicePending then return end
+  voicePending = true
+  C_Timer.After(0.22, function()
+    voicePending = false
+    local names = voiceNames
+    voiceNames = {}
+    local current = ns.KeyCooldowns_GetConfig()
+    if current and current.enabled and current.voice and #names > 0 then
+      P.SpeakCooldown(table.concat(names, "、") .. "，已就绪")
+    end
+  end)
 end
 
-local function CreateEffect(parent, style)
-  local effect = CreateFrame("Frame", nil, parent)
-  if style == "center" then
-    effect:SetSize(84, 84)
-    effect:SetPoint("CENTER", UIParent, "CENTER", 0, 66)
-    effect:SetFrameStrata("TOOLTIP")
-  elseif style == "border" then
-    effect:SetPoint("TOPLEFT", parent, "TOPLEFT", -3, 3)
-    effect:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 3, -3)
+local function PlaceRow(row, position)
+  if row.moving then return end
+  row:ClearAllPoints()
+  if position then
+    row:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT",
+      position.x * UIParent:GetWidth(), position.y * UIParent:GetHeight())
   else
-    effect:SetAllPoints()
-  end
-  effect:EnableMouse(false)
-  if style == "border" then
-    ns.AddBorder(effect, 3, 1, 0.78, 0.24)
-  else
-    local texture = effect:CreateTexture(nil, "ARTWORK")
-    texture:SetAllPoints()
-    texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    effect.texture = texture
-    if style == "center" then ns.AddBorder(effect, 2, 1, 0.78, 0.24) end
-  end
-  local motion = effect:CreateAnimationGroup()
-  local fade = motion:CreateAnimation("Alpha")
-  fade:SetFromAlpha(1)
-  fade:SetToAlpha(0)
-  fade:SetStartDelay(style == "pulse" and 0 or 0.18)
-  fade:SetDuration(style == "center" and 0.48 or 0.38)
-  if style ~= "border" then
-    local scale = motion:CreateAnimation("Scale")
-    local from, to = 1, 1.55
-    if style == "center" then from, to = 0.72, 1.08 end
-    scale:SetScaleFrom(from, from)
-    scale:SetScaleTo(to, to)
-    scale:SetSmoothing("OUT")
-    scale:SetDuration(style == "center" and 0.24 or 0.38)
-  end
-  motion:SetScript("OnFinished", function() effect:Hide() end)
-  effect.motion = motion
-  effect:Hide()
-  return effect
-end
-
-local function StopEffect(owner)
-  local effect = owner.finishEffect
-  if effect then
-    effect.motion:Stop()
-    effect:Hide()
+    row:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -(row.index - 1) * (SIZE + 2 * PADDING + GAP))
   end
 end
 
-local function PlayFinish(icon, sharedOwner, style)
-  if style ~= "pulse" and style ~= "border" and style ~= "center" then return end
-  local owner = style == "center" and sharedOwner or icon
-  StopEffect(owner)
-  local effect = owner.finishEffect
-  if not effect or effect.style ~= style then
-    owner.effects = owner.effects or {}
-    effect = owner.effects[style] or CreateEffect(owner, style)
-    effect.style = style
-    owner.effects[style] = effect
-    owner.finishEffect = effect
+local function StopRowDrag(row)
+  if not row.moving then return end
+  row:StopMovingOrSizing()
+  row.moving = false
+  local config = ns.KeyCooldowns_GetConfig()
+  local x, y = row:GetLeft(), row:GetBottom()
+  if config and x and y then
+    config.positions[row.index] = { x = x / UIParent:GetWidth(), y = y / UIParent:GetHeight() }
+    PlaceRow(row, config.positions[row.index])
   end
-  if effect.texture then effect.texture:SetTexture(icon.textureID) end
-  effect:Show()
-  effect.motion:Play()
+end
+
+local SortRow
+
+local function DrawIcon(icon, x, scale, alpha)
+  icon.x, icon.scale, icon.opacity = x, scale, alpha
+  icon:SetScale(scale)
+  icon:SetAlpha(alpha)
+  icon:ClearAllPoints()
+  icon:SetPoint("CENTER", icon.row, "LEFT", x / scale, 0)
+end
+
+local function AnimateIcon(icon, x, scale, alpha, duration, exiting)
+  if icon.motion and icon.motion.x == x and icon.motion.scale == scale and icon.motion.alpha == alpha then
+    return
+  end
+  icon.motion = {
+    x = x, scale = scale, alpha = alpha, duration = duration, elapsed = 0,
+    fromX = icon.x, fromScale = icon.scale, fromAlpha = icon.opacity,
+  }
+  icon:SetScript("OnUpdate", function(self, elapsed)
+    local motion = self.motion
+    motion.elapsed = motion.elapsed + elapsed
+    local progress = math.min(1, motion.elapsed / motion.duration)
+    local t = 1 - (1 - progress) ^ 3
+    DrawIcon(self,
+      motion.fromX + (motion.x - motion.fromX) * t,
+      motion.fromScale + (motion.scale - motion.fromScale) * t,
+      motion.fromAlpha + (motion.alpha - motion.fromAlpha) * t)
+    if progress < 1 then return end
+    self.motion = nil
+    self:SetScript("OnUpdate", nil)
+    if exiting and not self.active then
+      self.exiting = false
+      self:Hide()
+      self.x = nil
+      SortRow(self.row)
+    end
+  end)
+end
+
+local function StopIconMotion(icon)
+  icon.motion = nil
+  icon:SetScript("OnUpdate", nil)
+end
+
+SortRow = function(row, force)
+  local visible = {}
+  local exiting = false
+  for _, icon in ipairs(row.icons) do
+    if icon.active then
+      visible[#visible + 1] = icon
+    elseif icon.exiting then
+      exiting = true
+    else
+      StopIconMotion(icon)
+      icon:Hide()
+      icon.x = nil
+    end
+  end
+  table.sort(visible, function(a, b)
+    local left = a.seconds or math.huge
+    local right = b.seconds or math.huge
+    if left ~= right then return left < right end
+    return a.order < b.order
+  end)
+  local width = math.max(1, bar:GetWidth() - 2 * PADDING)
+  local iconsWidth = math.max(SIZE, #visible * (SIZE + GAP) - GAP)
+  local scale = math.min(1, width / iconsWidth)
+  local rowWidth = 2 * PADDING + iconsWidth * scale
+  if exiting then rowWidth = math.max(rowWidth, row:GetWidth()) end
+  row:SetWidth(rowWidth)
+  row:SetShown(#visible > 0 or exiting or row.unlocked)
+  for i, icon in ipairs(visible) do
+    local x = PADDING + ((i - 1) * (SIZE + GAP) + SIZE / 2) * scale
+    if force then
+      StopIconMotion(icon)
+      DrawIcon(icon, x, scale, 1)
+    elseif not icon.x then
+      DrawIcon(icon, x + 12, scale * 0.85, 0)
+      AnimateIcon(icon, x, scale, 1, 0.2)
+    elseif icon.x ~= x or icon.scale ~= scale or icon.opacity ~= 1 then
+      AnimateIcon(icon, x, scale, 1, 0.2)
+    end
+    icon:Show()
+  end
 end
 
 local function CreateIcon(parent)
   local icon = CreateFrame("Frame", nil, parent)
-  icon:SetSize(ICON_SIZE, ICON_SIZE)
-  icon.texture = icon:CreateTexture(nil, "ARTWORK")
-  icon.texture:SetAllPoints()
-  icon.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  icon:SetSize(SIZE, SIZE)
+  local texture = icon:CreateTexture(nil, "ARTWORK")
+  texture:SetAllPoints()
+  texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  icon.texture = texture
   local timer = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
   timer:SetAllPoints()
   timer:SetDrawEdge(false)
   timer:SetDrawBling(false)
   timer:SetHideCountdownNumbers(false)
   icon.timer = timer
+
   return icon
 end
 
-local function CreateBarIcon(index)
-  local icon = CreateIcon(bar)
-  icon:SetPoint("LEFT", bar, "LEFT", (index - 1) * (ICON_SIZE + GAP), 0)
+local centerIcons, centerPool = {}, {}
+
+local function LayoutCenter()
+  for i, alert in ipairs(centerIcons) do
+    alert:ClearAllPoints()
+    alert:SetPoint("CENTER", UIParent, "CENTER", (i - (#centerIcons + 1) / 2) * 96, 75)
+  end
+end
+
+local function CreateCenterAlert()
+  local alert = CreateFrame("Frame", nil, UIParent)
+  alert:SetSize(80, 80)
+  alert:SetFrameStrata("HIGH")
+  alert.texture = alert:CreateTexture(nil, "ARTWORK")
+  alert.texture:SetAllPoints()
+  alert.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  ns.AddBorder(alert, 3, 1, 0.79, 0.34)
+  local motion = alert:CreateAnimationGroup()
+  local grow = motion:CreateAnimation("Scale")
+  grow:SetScaleFrom(0.65, 0.65)
+  grow:SetScaleTo(1.12, 1.12)
+  grow:SetSmoothing("OUT")
+  grow:SetDuration(0.18)
+  local fade = motion:CreateAnimation("Alpha")
+  fade:SetFromAlpha(1)
+  fade:SetToAlpha(0)
+  fade:SetStartDelay(0.38)
+  fade:SetDuration(0.42)
+  motion:SetScript("OnFinished", function()
+    alert:Hide()
+    for i, current in ipairs(centerIcons) do
+      if current == alert then table.remove(centerIcons, i); break end
+    end
+    centerPool[#centerPool + 1] = alert
+    LayoutCenter()
+  end)
+  alert.motion = motion
+  return alert
+end
+
+local function PlayCenter(texture)
+  local alert = table.remove(centerPool) or CreateCenterAlert()
+  alert.texture:SetTexture(texture)
+  centerIcons[#centerIcons + 1] = alert
+  LayoutCenter()
+  alert:Show()
+  alert.motion:Play()
+end
+
+local function ClearCenter()
+  for _, alert in ipairs(centerIcons) do
+    alert.motion:Stop()
+    alert:Hide()
+    centerPool[#centerPool + 1] = alert
+  end
+  centerIcons = {}
+end
+
+local function Finish(icon)
+  if not icon.active then return end
+  icon.active = false
+  icon.seconds = nil
+  if icon.x then
+    icon.exiting = true
+    AnimateIcon(icon, icon.x - 10, icon.scale * 0.65, 0, 0.30, true)
+  end
+  PlayCenter(icon.entry.texture)
+  QueueVoice(icon.entry.name)
+end
+
+local function AcquireIcon(row)
+  local icon = table.remove(row.pool)
+  if icon then return icon end
+  icon = CreateIcon(row)
+  icon.row = row
   icon.timer:HookScript("OnCooldownDone", function()
-    if not icon.castID or not icon:IsVisible() then return end
-    local config = ns.KeyCooldowns_GetConfig()
-    if config and config.enabled then PlayFinish(icon, bar, config.finishStyle) end
+    if not icon.updating then
+      Finish(icon)
+      SortRow(row)
+    end
   end)
   return icon
 end
 
-function ns.KeyCooldowns_CreatePreview(parent)
-  local preview = CreateIcon(parent)
-  preview:SetSize(32, 32)
-  preview.textureID = 136116
-  preview.texture:SetTexture(preview.textureID)
-  preview.timer:HookScript("OnCooldownDone", function()
-    local style = preview.finishStyle
-    preview.finishStyle = nil
-    if preview:IsVisible() then PlayFinish(preview, parent, style) end
-  end)
-  preview:SetScript("OnHide", function()
-    preview.finishStyle = nil
-    preview.timer:Clear()
-    StopEffect(preview)
-    StopEffect(parent)
-  end)
-  return preview
+local function ReleaseIcon(icon)
+  icon.active, icon.exiting, icon.seconds, icon.x = false, false, nil, nil
+  icon.timer:Clear()
+  StopIconMotion(icon)
+  icon:Hide()
+  table.insert(icon.row.pool, icon)
 end
 
-function ns.KeyCooldowns_PlayPreview(preview, style)
-  preview.finishStyle = nil
-  preview.timer:Clear()
-  StopEffect(preview)
-  StopEffect(preview:GetParent())
-  preview.finishStyle = style
-  preview.timer:SetCooldown(GetTime(), 1)
+local function SetRow(row, entries)
+  local previous = {}
+  for _, icon in ipairs(row.icons) do previous[icon.entry.id] = icon end
+  local icons = {}
+  for order, entry in ipairs(entries) do
+    local icon = previous[entry.id]
+    if icon then
+      previous[entry.id] = nil
+      if entry.spellID ~= icon.entry.spellID or entry.itemID ~= icon.entry.itemID
+        or entry.slot ~= icon.entry.slot then
+        ReleaseIcon(icon)
+        icon = nil
+      end
+    end
+    icon = icon or AcquireIcon(row)
+    icon.entry = entry
+    icon.order = order
+    icon.texture:SetTexture(entry.texture)
+    icons[#icons + 1] = icon
+  end
+  for _, icon in pairs(previous) do ReleaseIcon(icon) end
+  row.icons = icons
 end
 
-local function UpdateTimers()
-  for _, icon in ipairs(icons) do
-    if icon.castID then P.SetKeySpellCooldown(icon.timer, icon.castID) end
+local function UpdateTimers(rebuilding)
+  for _, row in ipairs(rows) do
+    for _, icon in ipairs(row.icons) do
+      local before = icon.active
+      icon.updating = true
+      local active, seconds = P.SetKeyCooldown(icon.timer, icon.entry)
+      icon.updating = false
+      if not rebuilding and before and active == false then
+        Finish(icon)
+      elseif active then
+        if icon.exiting then StopIconMotion(icon) end
+        icon.active, icon.exiting = true, false
+        icon.seconds = seconds
+      else
+        icon.active = false
+        icon.seconds = nil
+        if rebuilding or active == nil then icon.exiting = false end
+      end
+    end
+    SortRow(row, rebuilding)
   end
 end
 
 function ns.KeyCooldowns_Refresh()
+  if not bar then return end
+  bar:SetWidth(math.min(740, UIParent:GetWidth() - 32))
   local config = ns.KeyCooldowns_GetConfig()
+  local layout = config and config.enabled and P.ReadKeyCooldownLayout()
   local count = 0
-  if config and config.enabled then
-    for _, id in ipairs(config.spells) do
-      local _, texture, castID = P.KeySpellInfo(id)
-      if castID and texture then
-        count = count + 1
-        local icon = icons[count] or CreateBarIcon(count)
-        icons[count] = icon
-        if icon.castID ~= castID then
-          icon.castID = nil
-          icon.timer:Clear()
-          StopEffect(icon)
-        end
-        icon.castID = castID
-        icon.textureID = texture
-        icon.texture:SetTexture(texture)
-        icon:Show()
-      end
-    end
+  for i, row in ipairs(rows) do
+    SetRow(row, layout and layout[i] or {})
+    count = count + #row.icons
+    local movable = config and config.enabled and not config.locked
+    if not movable then StopRowDrag(row) end
+    row.unlocked = not not movable
+    row.handle:EnableMouse(row.unlocked)
+    PlaceRow(row, config and config.positions[i])
   end
-  for i = count + 1, #icons do
-    local icon = icons[i]
-    icon.castID = nil
-    icon.timer:Clear()
-    StopEffect(icon)
-    icon:Hide()
-  end
-  UpdateTimers()
-  if count > 0 then bar:SetWidth(count * (ICON_SIZE + GAP) - GAP) end
-  if count == 0 then StopEffect(bar) end
-  bar:SetShown(count > 0)
+  if count == 0 then voiceNames = {}; ClearCenter() end
+  bar:SetShown(count > 0 or not not (config and config.enabled and not config.locked))
+  UpdateTimers(true)
   ns.Controls_Refresh()
+end
+
+function ns.KeyCooldowns_CreatePreview(parent)
+  local preview = CreateIcon(parent)
+  preview.texture:SetTexture(136116)
+  preview.timer:HookScript("OnCooldownDone", function()
+    if not preview.playing or not preview:IsVisible() then return end
+    preview.playing = false
+    PlayCenter(preview.texture:GetTexture())
+    local config = ns.KeyCooldowns_GetConfig()
+    if P.Supports.CooldownVoice and config and config.voice then
+      P.SpeakCooldown("技能已就绪")
+    end
+  end)
+  preview:SetScript("OnHide", function()
+    preview.playing = false
+    preview.timer:Clear()
+
+  end)
+  return preview
+end
+
+function ns.KeyCooldowns_PlayPreview(preview)
+  preview.playing = false
+  preview.timer:Clear()
+  preview.playing = true
+  preview.timer:SetCooldown(GetTime(), 1)
 end
 
 function ns.KeyCooldowns_Init()
   bar = CreateFrame("Frame", nil, UIParent)
-  bar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 180)
-  bar:SetHeight(ICON_SIZE)
+  bar:SetPoint("BOTTOM", 0, 180)
+  bar:SetSize(500, 3 * (SIZE + 2 * PADDING + GAP))
   bar:Hide()
-  for _, event in ipairs(P.KeyCooldownEvents.rebuild) do bar:RegisterEvent(event) end
+  for i, color in ipairs(COLORS) do
+    local row = CreateFrame("Frame", nil, bar)
+    row.index = i
+    row:SetSize(SIZE + 2 * PADDING, SIZE + 2 * PADDING)
+    row:SetMovable(true)
+    row:SetClampedToScreen(true)
+    PlaceRow(row)
+
+    local handle = CreateFrame("Button", nil, row)
+    handle:SetAllPoints()
+    handle:EnableMouse(false)
+    handle:RegisterForDrag("LeftButton")
+    handle:SetScript("OnDragStart", function()
+      row.moving = true
+      row:StartMoving()
+    end)
+    handle:SetScript("OnDragStop", function() StopRowDrag(row) end)
+    row:SetScript("OnHide", StopRowDrag)
+    ns.AddBorder(row, 2, color[1], color[2], color[3])
+    handle:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
+    row.handle = handle
+    row.icons, row.pool = {}, {}
+    rows[i] = row
+  end
+
+  local pending, rebuild = false, false
+  local function ScheduleRefresh(layoutChanged)
+    rebuild = rebuild or layoutChanged
+    if pending then return end
+    pending = true
+    C_Timer.After(0, function()
+      local refresh = rebuild
+      pending, rebuild = false, false
+      if refresh then ns.KeyCooldowns_Refresh() else UpdateTimers(false) end
+    end)
+  end
+  local rebuildEvents = {}
+  for _, event in ipairs(P.KeyCooldownEvents.rebuild) do
+    rebuildEvents[event] = true
+    bar:RegisterEvent(event)
+  end
   for _, event in ipairs(P.KeyCooldownEvents.update) do bar:RegisterEvent(event) end
+  bar:RegisterEvent("DISPLAY_SIZE_CHANGED")
   bar:SetScript("OnEvent", function(_, event)
-    for _, rebuildEvent in ipairs(P.KeyCooldownEvents.rebuild) do
-      if event == rebuildEvent then
-        ns.KeyCooldowns_Refresh()
-        ns.Options_RefreshKeyCooldowns()
-        return
-      end
-    end
-    UpdateTimers()
+    ScheduleRefresh(rebuildEvents[event] or event == "DISPLAY_SIZE_CHANGED")
   end)
-  ns.KeyCooldowns_Refresh()
+  P.ObserveKeyCooldownLayout(bar, function() ScheduleRefresh(true) end)
+  ScheduleRefresh(true)
 end
