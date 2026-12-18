@@ -74,6 +74,10 @@ Established by `NukeBox/`:
 - There is no async. Use `C_Timer.After` or `C_Timer.NewTicker` for deferred or repeated work.
 - Secret values: never compare, do arithmetic on, branch on, or use as table keys any value that may be secret. Pass it straight to widgets (`StatusBar:SetValue`, `SetTimerDuration`, `Cooldown:SetCooldownFromDurationObject`, `FontString:SetText`). Guard logic with `issecretvalue(v)`.
 
+## Configuration UI
+- Every configuration field that accepts typed input (text, number, color, or similar) must have its own explicit confirmation button ("确定"). Reuse the common input helper in `UI/Options.lua`.
+- Save and apply a typed value only after the confirmation button is clicked or Enter is pressed. Losing focus must preserve the unconfirmed input without overwriting the saved value. Escape cancels the edit. Validate input before committing it, and retain invalid drafts for correction. Configuration refreshes must not overwrite unconfirmed input.
+
 ## Important Files
 - `README.md`: one-line project description.
 - `LICENSE`: Apache 2.0.

@@ -37,79 +37,75 @@ local function Check(page, label, getDB, key, apply)
   page.y = page.y - 32
 end
 
-local function Input(page, label, hint, getDB, key, apply, formatValue, parseValue, confirm)
+local function Input(page, label, hint, getDB, key, apply, formatValue, parseValue)
   Label(page, "GameFontHighlight", label, 20, page.y - 5)
   local input = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
   input:SetSize(90, 24)
   input:SetPoint("TOPLEFT", 194, page.y)
   input:SetAutoFocus(false)
   input:SetMaxLetters(18)
-  local confirmButton
-  if confirm then
-    confirmButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-    confirmButton:SetSize(58, 24)
-    confirmButton:SetPoint("LEFT", input, "RIGHT", 8, 0)
-    confirmButton:SetText("确定")
-    confirmButton:SetEnabled(false)
-  end
-  Label(page, "GameFontDisable", hint, confirm and 360 or 296, page.y - 5)
+
+  local confirmButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+  confirmButton:SetSize(58, 24)
+  confirmButton:SetPoint("LEFT", input, "RIGHT", 8, 0)
+  confirmButton:SetText("确定")
+  confirmButton:SetEnabled(false)
+  Label(page, "GameFontDisable", hint, 360, page.y - 5)
+
   local editing = false
   local function Refresh()
     if not editing then input:SetText(formatValue(getDB()[key])) end
-    if confirmButton then confirmButton:SetEnabled(editing) end
+    confirmButton:SetEnabled(editing)
   end
 
-  local function Save(fromEnter)
+  local function Save()
     if not editing then return end
     local value = parseValue(input:GetText())
     if value == nil then
       ns.Print(label .. "，请输入 " .. hint)
-      if fromEnter then
-        if confirmButton then input:SetFocus() end
-        input:HighlightText()
-        return
-      end
+      input:SetFocus()
+      input:HighlightText()
+      return
     end
+
     editing = false
     local db = getDB()
-    local changed = value ~= nil and formatValue(value) ~= formatValue(db[key])
+    local changed = formatValue(value) ~= formatValue(db[key])
     if changed then db[key] = value end
-    if fromEnter then input:ClearFocus() end
+    input:ClearFocus()
     Refresh()
     if changed and apply then apply() end
-    if changed and confirmButton then ns.Print(label .. "已保存：" .. formatValue(value)) end
+    if changed then ns.Print(label .. "已保存：" .. formatValue(value)) end
   end
 
   page.refresh[#page.refresh + 1] = Refresh
   input:SetScript("OnEditFocusGained", function(self)
     editing = true
-    if confirmButton then confirmButton:SetEnabled(true) end
+    confirmButton:SetEnabled(true)
     self:HighlightText()
   end)
-  input:SetScript("OnEditFocusLost", function()
-    if not confirm then Save(false) end
+  input:SetScript("OnTextChanged", function(_, userInput)
+    if userInput then
+      editing = true
+      confirmButton:SetEnabled(true)
+    end
   end)
-  if confirmButton then
-    input:SetScript("OnTextChanged", function(_, userInput)
-      if userInput then editing = true; confirmButton:SetEnabled(true) end
-    end)
-    confirmButton:SetScript("OnClick", function() Save(true) end)
-  end
   input:SetScript("OnEscapePressed", function(self)
     editing = false
     self:ClearFocus()
     Refresh()
   end)
-  input:SetScript("OnEnterPressed", function() Save(true) end)
+  input:SetScript("OnEnterPressed", Save)
+  confirmButton:SetScript("OnClick", Save)
   page.y = page.y - 33
 end
 
-local function Number(page, label, getDB, key, apply, min, max, integer, confirm)
+local function Number(page, label, getDB, key, apply, min, max, integer)
   Input(page, label, min .. "–" .. max .. (integer and "（整数）" or ""), getDB, key, apply,
     tostring, function(text)
       local n = tonumber(text)
       if n and n >= min and n <= max and (not integer or n % 1 == 0) then return n end
-    end, confirm)
+    end)
 end
 
 local function Color(page, label, key, getDB, apply)
@@ -135,10 +131,10 @@ local function CreateKeyCooldownsPage()
   Check(page, "显示个人冷却队列", ns.KeyCooldowns_GetConfig, "enabled", ns.KeyCooldowns_Refresh)
   Check(page, "锁定冷却组位置（解锁后整体拖动）", ns.KeyCooldowns_GetConfig, "locked", ns.KeyCooldowns_Refresh)
   Check(page, "锁定冷却就绪提示位置（解锁后拖动提示框）", ns.KeyCooldowns_GetConfig, "centerLocked", ns.KeyCooldowns_ApplyCenterSettings)
-  Number(page, "冷却就绪提示时长（秒）", ns.KeyCooldowns_GetConfig, "centerDuration", ns.KeyCooldowns_ApplyCenterSettings, 0.5, 10, false, true)
+  Number(page, "冷却就绪提示时长（秒）", ns.KeyCooldowns_GetConfig, "centerDuration", ns.KeyCooldowns_ApplyCenterSettings, 0.5, 10)
   if ns.Platform.Supports.CooldownVoice then
     Check(page, "冷却就绪语音", ns.KeyCooldowns_GetConfig, "voice")
-    Number(page, "语音速度（0 为正常）", ns.KeyCooldowns_GetConfig, "voiceRate", ns.Options_Refresh, -10, 10, true, true)
+    Number(page, "语音速度（0 为正常）", ns.KeyCooldowns_GetConfig, "voiceRate", ns.Options_Refresh, -10, 10, true)
     if ns.Platform.Supports.CooldownDialogSound then
       local dialog = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
       dialog:SetPoint("TOPLEFT", 16, page.y)
@@ -206,7 +202,7 @@ function ns.Options_Init()
   local function Markers() return NukeBoxDB.markers end
   local panels, markers = ns.Settings_ApplyPanels, ns.Markers_Refresh
 
-  local page = Page("NukeBox · 战场面板", "输入后按回车或离开焦点保存。战斗中的布局变更会在脱战后生效。")
+  local page = Page("NukeBox · 战场面板", "输入后点击确定或按回车保存。战斗中的布局变更会在脱战后生效。")
   Check(page, "锁定面板位置", DB, "locked")
   Check(page, "显示敌方面板", Enemies, "enabled", panels)
   Check(page, "显示队友面板", Allies, "enabled", panels)
@@ -225,7 +221,7 @@ function ns.Options_Init()
   Settings.RegisterAddOnCategory(category)
   AddBattlegroundPages()
 
-  page = Page("NukeBox · 职业标记", "输入后按回车或离开焦点保存。自动开启的姓名板会在离开战场时恢复。")
+  page = Page("NukeBox · 职业标记", "输入后点击确定或按回车保存。自动开启的姓名板会在离开战场时恢复。")
   Check(page, "启用职业标记", Markers, "enabled", ns.Settings_ApplyMarkers)
   Check(page, "显示敌方标记", Markers, "showEnemies", ns.Settings_ApplyMarkers)
   Check(page, "显示友方标记（需要客户端支持）", Markers, "showAllies", ns.Settings_ApplyMarkers)
