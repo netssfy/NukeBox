@@ -18,6 +18,7 @@ UI/TestMode.lua
 UI/KeyCooldowns.lua
 UI/Options.lua
 UI/Graveyard.lua
+UI/QueueTimer.lua
 UI/ObjectiveTimers.lua
 UI/Controls.lua
 Core.lua

@@ -174,9 +174,60 @@ local function ApplyPresentation(panel)
   panel.frame:SetAlpha(panel.db.opacity / 100)
 end
 
+local function ShowSortTooltip(button, panel, key, caption)
+  GameTooltip:SetOwner(button, "ANCHOR_TOP")
+  GameTooltip:SetText("按" .. caption .. "排序")
+  if panel.db.sortKey == key then
+    if panel.sortPending then
+      GameTooltip:AddLine("战斗中，脱战后更新排序。", 1, 0.65, 0.25, true)
+    elseif panel.sortLimited then
+      GameTooltip:AddLine("部分数值暂时不可读，按本场最近可读数值排序。", 0.8, 0.8, 0.8, true)
+    end
+  end
+  GameTooltip:Show()
+end
+
+local function SelectSort(panel, key)
+  local db = panel.db
+  if (db.sortKey or "class") == key then
+    db.sortKey = key
+    db.sortDescending = not db.sortDescending
+  else
+    db.sortKey = key
+    db.sortDescending = key ~= "class"
+  end
+  if InCombatLockdown() then ns.Print("战斗中，排序脱战后生效") end
+  ns.Panel_SetList(panel, panel.sourceList)
+end
+
+local function SortHeader(panel, key, caption, rightEdge, width, r, g, b, second)
+  local button = CreateFrame("Button", nil, panel.header)
+  button:SetPoint("TOPRIGHT", panel.header, "TOPLEFT", rightEdge, 0)
+  button:SetSize(width, HEADER_H)
+  button:RegisterForClicks("LeftButtonUp")
+  button:SetScript("OnClick", function() SelectSort(panel, key) end)
+  button:SetScript("OnEnter", function(self) ShowSortTooltip(self, panel, key, caption) end)
+  button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  button:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
+  local text = ScoreColumn(button, width, width, r, g, b, caption)
+  text:SetWidth(width - 3)
+  text:ClearAllPoints()
+  text:SetPoint("TOPRIGHT", -1, -HEADER_PAD_Y)
+  panel.sortHeaders[#panel.sortHeaders + 1] = { key = key, caption = caption, text = text }
+  if second then
+    panel.secondHeaders[#panel.secondHeaders + 1] = button
+    button:Hide()
+  end
+  return button
+end
+
 -- kind: "enemies" | "allies"; title: header prefix.
 function ns.Panel_Create(kind, title)
-  local panel = { kind = kind, title = title, rows = {}, list = {}, db = NukeBoxDB[kind] }
+  local panel = { kind = kind, title = title, rows = {}, list = {}, sourceList = {}, sortHeaders = {}, secondHeaders = {}, db = NukeBoxDB[kind] }
+  if panel.db.sortKey == "name" then
+    panel.db.sortKey = "class"
+    panel.db.sortDescending = false
+  end
   local f = CreateFrame("Frame", "NukeBox" .. kind .. "Panel", UIParent)
   f:SetSize(CELL_WIDTH, HEADER_H)
   f:SetClampedToScreen(true)
@@ -208,19 +259,39 @@ function ns.Panel_Create(kind, title)
   text:SetNonSpaceWrap(false)
   text:SetMaxLines(1)
   panel.header, panel.headerText = header, text
+  local nameButton = CreateFrame("Button", nil, header)
+  nameButton:SetPoint("TOPLEFT")
+  nameButton:SetPoint("BOTTOMLEFT")
+  nameButton:SetWidth(WIDTH)
+  nameButton:RegisterForClicks("LeftButtonUp")
+  nameButton:RegisterForDrag("LeftButton")
+  nameButton:SetScript("OnMouseDown", function(self) self.dragged = false end)
+  nameButton:SetScript("OnDragStart", function(self)
+    self.dragged = true
+    if not NukeBoxDB.locked and not InCombatLockdown() then f:StartMoving() end
+  end)
+  nameButton:SetScript("OnDragStop", function()
+    f:StopMovingOrSizing()
+    SavePosition(panel)
+  end)
+  nameButton:SetScript("OnClick", function(self)
+    if not self.dragged then SelectSort(panel, "class") end
+  end)
+  nameButton:SetScript("OnEnter", function(self) ShowSortTooltip(self, panel, "class", "职业") end)
+  nameButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  nameButton:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
+
   local secondOffset = CELL_WIDTH + COLUMN_GAP
+  SortHeader(panel, "class", "职业", secondOffset + WIDTH, WIDTH, 1, 0.82, 0, true)
   if ns.Platform.Supports.ScoreTotals then
-    ScoreColumn(header, WIDTH + SCORE_WIDTH, SCORE_WIDTH, 1, 0.75, 0.42, "伤害")
-    ScoreColumn(header, SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67, "治疗")
-    panel.secondDamage = ScoreColumn(header, secondOffset + WIDTH + SCORE_WIDTH, SCORE_WIDTH, 1, 0.75, 0.42, "伤害")
-    panel.secondHealing = ScoreColumn(header, secondOffset + SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67, "治疗")
-    panel.secondDamage:Hide()
-    panel.secondHealing:Hide()
+    SortHeader(panel, "damageValue", "伤害", WIDTH + SCORE_WIDTH, SCORE_WIDTH, 1, 0.75, 0.42)
+    SortHeader(panel, "healingValue", "治疗", SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67)
+    SortHeader(panel, "damageValue", "伤害", secondOffset + WIDTH + SCORE_WIDTH, SCORE_WIDTH, 1, 0.75, 0.42, true)
+    SortHeader(panel, "healingValue", "治疗", secondOffset + SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67, true)
   end
   if ns.Platform.Supports.ScoreRank then
-    ScoreColumn(header, CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1, "军阶")
-    panel.secondRank = ScoreColumn(header, secondOffset + CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1, "军阶")
-    panel.secondRank:Hide()
+    SortHeader(panel, "rankValue", "军阶", CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1)
+    SortHeader(panel, "rankValue", "军阶", secondOffset + CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1, true)
   end
 
   ApplyPresentation(panel)
@@ -250,11 +321,7 @@ local function ApplySecure(panel)
   local twoColumns = config and config.twoColumns == true
   local columns = twoColumns and 2 or 1
   panel.frame:SetWidth(columns * CELL_WIDTH + (columns - 1) * COLUMN_GAP)
-  if panel.secondDamage then
-    panel.secondDamage:SetShown(twoColumns == true)
-    panel.secondHealing:SetShown(twoColumns == true)
-  end
-  if panel.secondRank then panel.secondRank:SetShown(twoColumns == true) end
+  for _, button in ipairs(panel.secondHeaders) do button:SetShown(twoColumns == true) end
   local compact = IsCompact(panel)
   local h = RowHeight(panel, compact)
   local list = panel.list
@@ -275,7 +342,7 @@ local function ApplySecure(panel)
   panel.frame:SetHeight(panel.header:GetHeight() + math.ceil(#list / columns) * (h + 1))
 end
 
-function ns.Panel_SetList(panel, list)
+local function ApplyList(panel, list)
   panel.list = list
   local compact = IsCompact(panel)
   for i, row in ipairs(panel.rows) do
@@ -292,18 +359,68 @@ function ns.Panel_SetList(panel, list)
     end
   end
   ns.Panel_UpdateHeader(panel)
+  ApplySecure(panel)
+end
+
+function ns.Panel_SetList(panel, list)
+  panel.sourceList = list
   if InCombatLockdown() then
+    local current = {}
+    for _, rec in ipairs(list) do current[rec] = true end
+    for _, row in ipairs(panel.rows) do
+      if row.rec then row.content:SetShown(current[row.rec] == true) end
+    end
+    panel.sortPending = true
+    ns.Panel_UpdateHeader(panel)
     ns.pendingLayout = true
-  else
-    ApplySecure(panel)
+    return
   end
+  local sorted, limited = ns.Roster_SortedList(list, panel.db.sortKey or "class", panel.db.sortDescending)
+  panel.sortLimited, panel.sortPending = limited, false
+  ApplyList(panel, sorted)
+end
+
+function ns.Panel_RefreshSort(panel)
+  local key = panel.db.sortKey
+  if not key or key == "class" then return end
+  if InCombatLockdown() then
+    panel.sortPending = true
+    ns.Panel_UpdateHeader(panel)
+    ns.pendingLayout = true
+    return
+  end
+  local sorted, limited = ns.Roster_SortedList(panel.sourceList, key, panel.db.sortDescending)
+  local stateChanged = panel.sortLimited ~= limited or panel.sortPending
+  panel.sortLimited, panel.sortPending = limited, false
+  if #sorted == #panel.list then
+    local changed = false
+    for i, rec in ipairs(sorted) do
+      if rec ~= panel.list[i] then changed = true; break end
+    end
+    if not changed then
+      if stateChanged then ns.Panel_UpdateHeader(panel) end
+      return
+    end
+  end
+  ApplyList(panel, sorted)
 end
 
 function ns.Panel_UpdateHeader(panel)
   local text = panel.headerText
   local inCombat = InCombatLockdown()
   if not inCombat then text:SetMaxLines(0) end
-  text:SetText(string.format("%s %d  %s", panel.title, #panel.list, ns.Roster_ClassSummary(panel.list)))
+  local key = panel.db.sortKey or "class"
+  local arrow = panel.db.sortDescending and "▼" or "▲"
+  if panel.sortPending then
+    arrow = "|cffffa640" .. arrow .. "|r"
+  elseif panel.sortLimited then
+    arrow = "|cff999999" .. arrow .. "|r"
+  end
+  local title = panel.title .. (key == "class" and arrow or "◆")
+  text:SetText(string.format("%s %d  %s", title, #panel.list, ns.Roster_ClassSummary(panel.list)))
+  for _, header in ipairs(panel.sortHeaders) do
+    header.text:SetText(header.caption .. (header.key == key and arrow or "◆"))
+  end
   if not inCombat then
     local lines = math.max(1, text:GetNumLines())
     text:SetMaxLines(lines)
@@ -337,7 +454,8 @@ function ns.Panels_OnRegenEnabled()
       panel.pendingPosition = nil
     end
     if panel.wantShown ~= nil then ns.Panel_SetShown(panel, panel.wantShown) end
-    ns.Panel_EnsureRows(panel, math.max(#panel.rows, #panel.list))
-    ns.Panel_SetList(panel, panel.list)
+    ns.Panel_EnsureRows(panel, math.max(#panel.rows, #panel.sourceList))
+    ns.Panel_SetList(panel, panel.sourceList)
   end
+  ns.Core_UpdatePanelVisibility()
 end

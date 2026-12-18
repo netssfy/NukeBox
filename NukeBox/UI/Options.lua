@@ -96,8 +96,16 @@ local function CreateKeyCooldownsPage()
   local page = Page("NukeBox · 关键技能", "队列随游戏原生「冷却设置」的当前布局更新。")
   Check(page, "显示个人冷却队列", ns.KeyCooldowns_GetConfig, "enabled", ns.KeyCooldowns_Refresh)
   Check(page, "锁定队列位置（解锁后拖动队列框）", ns.KeyCooldowns_GetConfig, "locked", ns.KeyCooldowns_Refresh)
+  Check(page, "锁定中央通知位置（解锁后拖动通知框）", ns.KeyCooldowns_GetConfig, "centerLocked", ns.KeyCooldowns_ApplyCenterSettings)
+  Number(page, "中央通知时长（秒）", ns.KeyCooldowns_GetConfig, "centerDuration", ns.KeyCooldowns_ApplyCenterSettings, 0.5, 10)
   if ns.Platform.Supports.CooldownVoice then
     Check(page, "冷却就绪语音", ns.KeyCooldowns_GetConfig, "voice")
+    local voiceTest = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    voiceTest:SetSize(92, 25)
+    voiceTest:SetPoint("TOPLEFT", 20, page.y - 8)
+    voiceTest:SetText("测试语音")
+    voiceTest:SetScript("OnClick", ns.KeyCooldowns_TestVoice)
+    page.y = page.y - 34
   end
 
   local button = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
@@ -108,6 +116,14 @@ local function CreateKeyCooldownsPage()
   preview:SetPoint("LEFT", button, "RIGHT", 14, 0)
   button:SetScript("OnClick", function() ns.KeyCooldowns_PlayPreview(preview) end)
   Settings.RegisterCanvasLayoutSubcategory(category, page, "关键技能")
+end
+
+local function CreateOtherPage()
+  local page = Page("NukeBox · 其他", "在此设置战场排队入场提示。")
+  local function QueueDB() return NukeBoxDB.queueTimer end
+  Check(page, "显示战场排队倒计时", QueueDB, "enabled", ns.QueueTimer_ApplySettings)
+  Check(page, "锁定排队倒计时位置（解锁后拖动）", QueueDB, "locked", ns.QueueTimer_ApplySettings)
+  Settings.RegisterCanvasLayoutSubcategory(category, page, "其他")
 end
 
 local function AddBattlegroundPages()
@@ -165,6 +181,7 @@ function ns.Options_Init()
   Color(page, "友方边框颜色", "allyColor", Markers, markers)
   Settings.RegisterCanvasLayoutSubcategory(category, page, "职业标记")
   if ns.Platform.Supports.KeyCooldowns then CreateKeyCooldownsPage() end
+  if ns.Platform.Supports.QueueInviteTimer then CreateOtherPage() end
 end
 
 function ns.Options_Open()

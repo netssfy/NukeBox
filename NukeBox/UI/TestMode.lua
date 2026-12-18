@@ -12,6 +12,7 @@ ns.testMode = false
 local function FakeList(n, isAlly)
   local list = {}
   for i = 1, n do
+    local damage, healing, rank = random(0, 650000), random(0, 250000), random(0, 14)
     list[i] = {
       key = "test" .. (isAlly and "a" or "e") .. i,
       name = FIRST[random(#FIRST)] .. " " .. LAST[random(#LAST)],
@@ -22,9 +23,10 @@ local function FakeList(n, isAlly)
       units = {},
       unit = (random() > 0.3) and "test" or nil,
       carrier = not isAlly and i == 1,
-      damageText = ns.Platform.Supports.ScoreTotals and ns.Platform.FormatScoreTotal(random(0, 650000)),
-      healingText = ns.Platform.Supports.ScoreTotals and ns.Platform.FormatScoreTotal(random(0, 250000)),
-      rankText = ns.Platform.Supports.ScoreRank and ns.Platform.FormatScoreRank(random(0, 14)),
+      damageValue = damage, healingValue = healing, rankValue = rank,
+      damageText = ns.Platform.Supports.ScoreTotals and ns.Platform.FormatScoreTotal(damage),
+      healingText = ns.Platform.Supports.ScoreTotals and ns.Platform.FormatScoreTotal(healing),
+      rankText = ns.Platform.Supports.ScoreRank and ns.Platform.FormatScoreRank(rank),
     }
   end
   table.sort(list, function(a, b)

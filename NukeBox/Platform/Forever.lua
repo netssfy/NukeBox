@@ -23,7 +23,6 @@ local C_PvP, C_NamePlate, C_ClassColor = C_PvP, C_NamePlate, C_ClassColor
 local C_Spell = C_Spell
 local C_Map, C_DeathInfo = C_Map, C_DeathInfo
 local C_AreaPoiInfo = C_AreaPoiInfo
-local C_ChatInfo = C_ChatInfo
 
 P.client = "forever"
 P.Supports.CarrierUnits = true
@@ -42,7 +41,6 @@ P.GraveyardRangeEvents = {
 P.Supports.ObjectiveTimers = C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIForMap
   and C_AreaPoiInfo.GetAreaPOIInfo and C_AreaPoiInfo.GetAreaPOISecondsLeft and true or false
 P.ObjectiveUpdateEvent = "AREA_POIS_UPDATED"
-P.Supports.ObjectiveChat = C_ChatInfo ~= nil and type(C_ChatInfo.SendChatMessage) == "function"
 P.NameplateCVars = { enemies = "nameplateShowEnemies", allies = "nameplateShowFriendlyPlayers" }
 -- arena1 = Horde-team carrier, arena2 = Alliance-team carrier (BGEFixed ObjectiveAndRespawn.lua 212-213).
 P.CarrierUnits = { "arena1", "arena2" }
@@ -50,6 +48,24 @@ P.CarrierUnits = { "arena1", "arena2" }
 local function plain(v)
   if issecretvalue and issecretvalue(v) then return nil end
   return v
+end
+
+P.Supports.QueueInviteTimer = type(GetMaxBattlefieldID) == "function"
+  and type(GetBattlefieldStatus) == "function"
+P.QueueInviteEvent = "UPDATE_BATTLEFIELD_STATUS"
+
+function P.ReadQueueInvites()
+  local invites = {}
+  local count = plain(GetMaxBattlefieldID())
+  if type(count) ~= "number" then return nil end
+  for slot = 1, count do
+    local status, name = GetBattlefieldStatus(slot)
+    if issecretvalue and issecretvalue(status) then return nil end
+    if status == "confirm" then
+      invites[#invites + 1] = { slot = slot, name = plain(name) }
+    end
+  end
+  return invites
 end
 
 function P.IsBattlefieldMapShown()
@@ -251,23 +267,50 @@ function P.SetKeyCooldown(widget, entry)
   return ClearKeyCooldown(widget)
 end
 
+local function IsChineseVoice(voice)
+  local name = voice.name and voice.name:lower() or ""
+  for _, token in ipairs({ "chinese", "mandarin", "zh-cn", "huihui", "kangkang", "yaoyao",
+    "中文", "普通话", "中国", "慧慧", "康康", "瑶瑶" }) do
+    if name:find(token, 1, true) then return true end
+  end
+  return false
+end
+
+P.CooldownVoiceEvents = {
+  started = "VOICE_CHAT_TTS_PLAYBACK_STARTED",
+  failed = "VOICE_CHAT_TTS_PLAYBACK_FAILED",
+}
+
+function P.CooldownVoiceError(status)
+  status = plain(status)
+  for name, value in pairs(Enum.VoiceTtsStatusCode or {}) do
+    if status == value then return name end
+  end
+  return tostring(status or "未知")
+end
+
 function P.SpeakCooldown(text)
+  if not P.Supports.CooldownVoice then return false, "客户端不支持文字转语音" end
   local voices = C_VoiceChat.GetTtsVoices()
-  if not voices or not voices[1] then return end
+  if not voices or not voices[1] then return false, "没有可用的系统语音音色" end
+
   local settings = C_TTSSettings
   local standard = Enum.TtsVoiceType and Enum.TtsVoiceType.Standard
   local preferred = settings and settings.GetVoiceOptionID and standard
     and settings.GetVoiceOptionID(standard)
-  local voiceID = voices[1].voiceID
+  local selected, chinese
   for _, voice in ipairs(voices) do
-    if voice.voiceID == preferred then
-      voiceID = preferred
-      break
-    end
+    if voice.voiceID == preferred then selected = voice end
+    if not chinese and IsChineseVoice(voice) then chinese = voice end
   end
+  selected = selected or voices[1]
+  if GetLocale() == "zhCN" and chinese and not IsChineseVoice(selected) then selected = chinese end
   local rate = settings and settings.GetSpeechRate and settings.GetSpeechRate() or 0
   local volume = settings and settings.GetSpeechVolume and settings.GetSpeechVolume() or 85
-  C_VoiceChat.SpeakText(voiceID, text, rate, volume, false)
+  if volume <= 0 then volume = 85 end
+  local ok, err = pcall(C_VoiceChat.SpeakText, selected.voiceID, text, rate, volume, false)
+  if not ok then return false, tostring(err) end
+  return true, selected.name or tostring(selected.voiceID)
 end
 
 -- Forever names are "First<SEP>Surname" without realms (BGEFixed Main.lua 66-68, 158-190).
@@ -382,16 +425,6 @@ end
 function P.ObjectiveMatchElapsed()
   local elapsed = GetBattlefieldInstanceRunTime and plain(GetBattlefieldInstanceRunTime())
   if type(elapsed) == "number" and elapsed > 0 then return elapsed / 1000 end
-end
-
-function P.SendObjectiveChat(message)
-  if not IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "noInstance" end
-  if not (C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()) then
-    if pcall(C_ChatInfo.SendChatMessage, message, "INSTANCE_CHAT") then return "sent" end
-  end
-  local openChat = ChatFrameUtil and ChatFrameUtil.OpenChat or ChatFrame_OpenChat
-  if openChat and pcall(openChat, "/i " .. message) then return "draft" end
-  return "blocked"
 end
 
 local function ObjectiveState(battleground, id, texture)
@@ -556,6 +589,9 @@ function P.ReadScoreboard()
           displayName = name,
           classToken = classToken,
           faction = faction,
+          damageValue = plain(row.damageDone),
+          healingValue = plain(row.healingDone),
+          rankValue = plain(row.honorLevel),
           damageText = P.FormatScoreTotal(row.damageDone),
           healingText = P.FormatScoreTotal(row.healingDone),
           rankText = P.FormatScoreRank(row.honorLevel),

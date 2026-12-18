@@ -31,6 +31,8 @@ function ns.Allies_Rebuild()
   local panel = ns.allyPanel
   if not panel or not NukeBoxDB.allies.enabled or ns.testMode then return end
   local list = ns.allies
+  local previous = {}
+  for _, rec in ipairs(list) do previous[rec.unit] = rec end
   wipe(list)
   wipe(byUnit)
   for i = 1, P.GroupSize() do
@@ -38,14 +40,11 @@ function ns.Allies_Rebuild()
     local key = P.UnitKey(unit)
     if key then
       local scored = ns.players[key]
-      local rec = {
-        key = key,
-        name = key,
-        unit = unit,
-        units = {},
-        isAlly = true,
-        classToken = P.UnitClassToken(unit) or (scored and scored.classToken),
-      }
+      local rec = previous[unit]
+      if not rec or rec.key ~= key then
+        rec = { key = key, name = key, unit = unit, units = {}, isAlly = true }
+      end
+      rec.classToken = P.UnitClassToken(unit) or (scored and scored.classToken)
       list[#list + 1] = rec
       byUnit[unit] = rec
     end

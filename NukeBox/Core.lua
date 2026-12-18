@@ -14,6 +14,7 @@ local DEFAULTS = {
   compactAt = 16,
   controls = { collapsed = false },
   objectiveTimers = { enabled = true },
+  queueTimer = { enabled = true, locked = true },
   battlegrounds = {
     warsong = { enemies = true, allies = true },
     arathi = { enemies = true, allies = true, objectives = true },
@@ -100,6 +101,7 @@ local function RefreshEnemies()
     ns.Allies_Rebuild() -- scoreboard may fill in missing ally classes
   end
   for _, panel in pairs(ns.panels) do
+    ns.Panel_RefreshSort(panel)
     for _, row in ipairs(panel.rows) do ns.Row_UpdateScore(row) end
   end
 end
@@ -187,6 +189,7 @@ function handlers.ADDON_LOADED(name)
   if P.Supports.KeyCooldowns then ns.KeyCooldowns_Init() end
   ns.Options_Init()
   ns.Controls_Init()
+  if P.Supports.QueueInviteTimer then ns.QueueTimer_Init() end
 end
 
 function handlers.PLAYER_ENTERING_WORLD()
@@ -306,11 +309,11 @@ local function ApplyPanels()
 end
 
 function ns.Settings_ApplyPanels()
-  ns.Panel_SetList(ns.enemyPanel, ns.enemyPanel.list)
+  ns.Panel_SetList(ns.enemyPanel, ns.enemyPanel.sourceList)
   if active and not ns.testMode then
     if NukeBoxDB.allies.enabled then ns.Allies_Rebuild() end
   elseif ns.testMode then
-    ns.Panel_SetList(ns.allyPanel, ns.allyPanel.list)
+    ns.Panel_SetList(ns.allyPanel, ns.allyPanel.sourceList)
   end
   ns.Core_UpdatePanelVisibility()
   ApplyPanels()
@@ -332,6 +335,7 @@ function ns.Settings_Reset()
   ns.Controls_ApplyPosition()
   ns.ObjectiveTimers_ApplyPosition()
   ns.ObjectiveTimers_ApplyVisibility()
+  if P.Supports.QueueInviteTimer then ns.QueueTimer_ApplySettings() end
   ns.Settings_ApplyPanels()
   ns.Settings_ApplyMarkers()
   if P.Supports.KeyCooldowns then ns.KeyCooldowns_Refresh() end

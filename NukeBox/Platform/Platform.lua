@@ -19,10 +19,11 @@ local addonName, ns = ...
 --   CanShowGraveyardTimer()    plain bool; player is a ghost in an unfinished BG
 --   GraveyardSeconds()         plain positive number or nil
 --   GraveyardName()            plain localized name of a confident nearby match or nil
+--   Supports.QueueInviteTimer  native queue invitation status is available
+--   QueueInviteEvent          event for queue status changes
+--   ReadQueueInvites()        plain confirmed { slot, name } array or nil if unreadable
 --   Supports.ObjectiveTimers   native objective POI data is available
 --   ObjectiveUpdateEvent       map POIs changed
---   Supports.ObjectiveChat    native instance chat is available
---   SendObjectiveChat(text)   from a click, returns "sent", "draft", "noInstance", or "blocked"
 --   GetObjectiveBattleground() stable descriptor with title and fallback duration, or nil
 --   ObjectiveMatchElapsed()   plain elapsed seconds for the objective match, or nil
 --   ReadBattlegroundObjectives(battleground) map of localized name to objective, or nil
@@ -35,7 +36,9 @@ local addonName, ns = ...
 --   ObserveKeyCooldownLayout(owner, callback) observes native layout edits
 --   ReadKeyCooldownLayout()   three ordered arrays of plain entries (id, texture, optional name, spellID, slot, itemID)
 --   SetKeyCooldown(widget, entry) applies native timer; returns plain active boolean (nil if uncertain), optional plain remaining seconds
---   SpeakCooldown(text)       local TTS playback when Supports.CooldownVoice is true
+--   CooldownVoiceEvents       { started = event, failed = event }
+--   CooldownVoiceError(status) plain diagnostic text for TTS failure
+--   SpeakCooldown(text)       local TTS playback; returns submitted boolean and plain voice name or error
 --   IsInBattleground()          bool
 --   Battlegrounds              list of descriptors { key, label, optional duration }
 --   GetBattleground()          current descriptor or nil
@@ -46,6 +49,7 @@ local addonName, ns = ...
 --                               isEnemy may be nil until the player's BG faction is known.
 --                               canPrune is true only for a complete match roster.
 --                               Optional damageText and healingText may be secret.
+--                               Optional damageValue, healingValue, rankValue are plain numbers or nil.
 --                               Optional rankText may be secret. Pass it directly to SetText.
 --                               Pass these strings directly to FontString:SetText.
 --   FormatScoreTotal(value)     abbreviated scoreboard text; secret in, secret out

@@ -20,6 +20,52 @@ local function byClassThenName(a, b)
   return a.name < b.name
 end
 
+local function ScoreSortValue(rec, key)
+  local scored = rec.test and rec or ns.players[rec.key]
+  if not scored then return nil, true end
+  local value = scored[key]
+  if type(value) == "number" then
+    return value, not scored.test and scored.seen ~= generation
+  end
+  return scored.lastScores and scored.lastScores[key], true
+end
+
+-- Retain the last readable values for sorting during temporary score restrictions.
+function ns.Roster_SortedList(list, key, descending)
+  local result, values = {}, {}
+  local limited = false
+  for i, rec in ipairs(list) do
+    result[i] = rec
+    if key ~= "class" then
+      local value, unavailable = ScoreSortValue(rec, key)
+      values[rec] = value
+      limited = limited or unavailable
+    end
+  end
+  sort(result, function(a, b)
+    if key == "class" then
+      local ca, cb = a.classToken, b.classToken
+      if ca ~= cb then
+        if ca == nil then return false end
+        if cb == nil then return true end
+        if descending then return ca > cb end
+        return ca < cb
+      end
+    else
+      local va, vb = values[a], values[b]
+      if va ~= vb then
+        if va == nil then return false end
+        if vb == nil then return true end
+        if descending then return va > vb end
+        return va < vb
+      end
+    end
+    if a.name ~= b.name then return a.name < b.name end
+    return a.key < b.key
+  end)
+  return result, limited
+end
+
 -- Returns true when the enemy list (membership or order) changed.
 function ns.Roster_Refresh()
   local rows, canPrune = P.ReadScoreboard()
@@ -40,6 +86,12 @@ function ns.Roster_Refresh()
     rec.name = r.displayName
     rec.classToken = r.classToken
     if r.isEnemy ~= nil then rec.isEnemy = r.isEnemy end
+    rec.lastScores = rec.lastScores or {}
+    for _, key in ipairs({ "damageValue", "healingValue", "rankValue" }) do
+      local value = r[key]
+      rec[key] = value
+      if type(value) == "number" then rec.lastScores[key] = value end
+    end
     rec.damageText = r.damageText
     rec.healingText = r.healingText
     rec.rankText = r.rankText

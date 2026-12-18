@@ -55,27 +55,23 @@ local function SaveCountdowns(key, started, elapsed, now, active)
 end
 
 local function CreateRow(parent, index, onAnnounce)
-  local row = CreateFrame(P.Supports.ObjectiveChat and "Button" or "Frame", nil, parent)
+  local row = CreateFrame("Button", nil, parent)
   row:SetHeight(ROW_HEIGHT)
   row:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -23 - (index - 1) * ROW_HEIGHT)
   row:SetPoint("RIGHT", parent, "RIGHT", -8, 0)
   local time = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  if P.Supports.ObjectiveChat then
-    row:RegisterForClicks("LeftButtonUp")
-    row:SetScript("OnClick", function()
-      if IsAltKeyDown() or IsShiftKeyDown() then onAnnounce(row.entry) end
-    end)
-    local button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-    button:SetSize(55, ROW_HEIGHT)
-    button:SetPoint("RIGHT")
-    button:SetText("发副本")
-    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    button:SetScript("OnClick", function(_, mouseButton) onAnnounce(row.entry, mouseButton == "RightButton") end)
-    row.announce = button
-    time:SetPoint("RIGHT", button, "LEFT", -5, 0)
-  else
-    time:SetPoint("RIGHT")
-  end
+  row:RegisterForClicks("LeftButtonUp")
+  row:SetScript("OnClick", function()
+    if IsAltKeyDown() or IsShiftKeyDown() then onAnnounce(row.entry) end
+  end)
+  local button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+  button:SetSize(55, ROW_HEIGHT)
+  button:SetPoint("RIGHT")
+  button:SetText("复制")
+  button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  button:SetScript("OnClick", function() onAnnounce(row.entry) end)
+  row.announce = button
+  time:SetPoint("RIGHT", button, "LEFT", -5, 0)
   time:SetWidth(52)
   time:SetJustifyH("RIGHT")
   local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -182,7 +178,7 @@ function ns.ObjectiveTimers_Init(anchor)
     copyBox:HighlightText()
   end
 
-  local function Announce(entry, copyOnly)
+  local function Announce(entry)
     if not entry or currentBattleground ~= P.GetObjectiveBattleground() then return end
     local now = GetTime()
     if not entry.deadline or entry.deadline <= now then
@@ -190,18 +186,7 @@ function ns.ObjectiveTimers_Init(anchor)
       return
     end
     local message = entry.name .. " " .. FormatTime(entry, now)
-    if copyOnly then
-      ShowCopyBox("/i " .. message)
-      return
-    end
-    local result = P.SendObjectiveChat(message)
-    if result == "noInstance" then
-      ns.Print("当前没有副本频道。")
-    elseif result == "draft" then
-      ns.Print("已填入副本聊天框，按回车发送。")
-    elseif result == "blocked" then
-      ShowCopyBox("/i " .. message)
-    end
+    ShowCopyBox("/p " .. message)
   end
 
   local function DisplayRow(index, name, time, entry)
