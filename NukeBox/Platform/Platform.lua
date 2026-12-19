@@ -18,7 +18,12 @@ local addonName, ns = ...
 --   GraveyardRangeEvents       { enter = event, leave = event }
 --   CanShowGraveyardTimer()    plain bool; player is a ghost in an unfinished BG
 --   GraveyardSeconds()         plain positive number or nil
---   GraveyardName()            plain localized name of a confident nearby match or nil
+--   NearbyGraveyard()           plain graveyard ID and localized name, or nil
+--   GraveyardLabel(id)          plain localized name for a graveyard on the current map or nil
+--   GraveyardMatchElapsed()     plain elapsed match seconds or nil
+--   Supports.GraveyardSync     addon messaging APIs available (may be locked during a match)
+--   ObserveGraveyardSync(fn)    register a receiver (id, elapsed, seconds)
+--   SendGraveyardSample(id, elapsed, seconds)  plain success bool; never sends under lockdown
 --   Supports.QueueInviteTimer  native queue invitation expiration is available
 --   QueueInviteEvent          event for queue status changes
 --   ReadQueueInvites()        plain { slot, name, seconds } array, hasPending boolean

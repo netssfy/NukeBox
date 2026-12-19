@@ -690,22 +690,35 @@ local function MapCoordinates(position)
   end
 end
 
-function P.GraveyardName()
-  if not (C_DeathInfo and C_DeathInfo.GetGraveyardsForMap and C_Map
-    and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition and C_Map.GetMapWorldSize) then return end
-
+local function GraveyardMap()
+  if not (C_DeathInfo and C_DeathInfo.GetGraveyardsForMap and C_Map and C_Map.GetBestMapForUnit) then return end
   local mapID = plain(C_Map.GetBestMapForUnit("player"))
   if type(mapID) ~= "number" or mapID <= 0 then return end
+  local graveyards = plain(C_DeathInfo.GetGraveyardsForMap(mapID))
+  if type(graveyards) == "table" then return mapID, graveyards end
+end
+
+function P.GraveyardLabel(id)
+  local _, graveyards = GraveyardMap()
+  for _, graveyard in ipairs(graveyards or {}) do
+    if plain(graveyard.graveyardID) == id then
+      local name = plain(graveyard.name)
+      if type(name) == "string" and name ~= "" then return name end
+    end
+  end
+end
+
+function P.NearbyGraveyard()
+  if not (C_Map and C_Map.GetPlayerMapPosition and C_Map.GetMapWorldSize) then return end
+  local mapID, graveyards = GraveyardMap()
+  if not mapID then return end
   local x, y = MapCoordinates(C_Map.GetPlayerMapPosition(mapID, "player"))
   if not x then return end
   local width, height = C_Map.GetMapWorldSize(mapID)
   width, height = plain(width), plain(height)
   if type(width) ~= "number" or width <= 0 or type(height) ~= "number" or height <= 0 then return end
-  local graveyards = plain(C_DeathInfo.GetGraveyardsForMap(mapID))
-  if not graveyards then return end
-
   local nearest, secondNearest = math.huge, math.huge
-  local name
+  local id, name
   for _, graveyard in ipairs(graveyards) do
     local gx, gy = MapCoordinates(graveyard.position)
     if gx then
@@ -713,16 +726,55 @@ function P.GraveyardName()
       local distanceSquared = dx * dx + dy * dy
       if distanceSquared < nearest then
         secondNearest, nearest = nearest, distanceSquared
-        name = plain(graveyard.name)
+        id, name = plain(graveyard.graveyardID), plain(graveyard.name)
       elseif distanceSquared < secondNearest then
         secondNearest = distanceSquared
       end
     end
   end
   if nearest <= 60 * 60 and secondNearest > (math.sqrt(nearest) + 15) ^ 2
-    and type(name) == "string" and name ~= "" then
-    return name
+    and type(id) == "number" and id > 0 and type(name) == "string" and name ~= "" then
+    return id, name
   end
+end
+
+P.GraveyardMatchElapsed = P.ObjectiveMatchElapsed
+
+local C_ChatInfo = C_ChatInfo
+local GRAVEYARD_PREFIX = "NukeBoxGY1"
+P.Supports.GraveyardSync = C_ChatInfo ~= nil
+  and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function"
+  and type(C_ChatInfo.IsAddonMessagePrefixRegistered) == "function"
+  and type(C_ChatInfo.SendAddonMessage) == "function"
+  and type(C_ChatInfo.InChatMessagingLockdown) == "function"
+
+local function GraveyardSyncAllowed()
+  return P.IsInBattleground() and not P.IsMatchComplete()
+    and plain(C_ChatInfo.InChatMessagingLockdown()) == false
+end
+
+function P.ObserveGraveyardSync(callback)
+  C_ChatInfo.RegisterAddonMessagePrefix(GRAVEYARD_PREFIX)
+  if not C_ChatInfo.IsAddonMessagePrefixRegistered(GRAVEYARD_PREFIX) then return end
+  local frame = CreateFrame("Frame")
+  frame:RegisterEvent("CHAT_MSG_ADDON")
+  frame:SetScript("OnEvent", function(_, _, prefix, message, channel)
+    if plain(prefix) ~= GRAVEYARD_PREFIX or plain(channel) ~= "INSTANCE_CHAT"
+      or not GraveyardSyncAllowed() then return end
+    message = plain(message)
+    if type(message) ~= "string" then return end
+    local id, elapsed, seconds = message:match("^(%d+):(%d+%.%d+):(%d+%.%d+)$")
+    if id then callback(tonumber(id), tonumber(elapsed), tonumber(seconds)) end
+  end)
+end
+
+function P.SendGraveyardSample(id, elapsed, seconds)
+  if not GraveyardSyncAllowed() or not C_ChatInfo.IsAddonMessagePrefixRegistered(GRAVEYARD_PREFIX) then
+    return false
+  end
+  local result = plain(C_ChatInfo.SendAddonMessage(GRAVEYARD_PREFIX,
+    format("%d:%.3f:%.3f", id, elapsed, seconds), "INSTANCE_CHAT"))
+  return result == Enum.SendAddonMessageResult.Success
 end
 
 -- "offline" | "dead" | nil; unknown (secret) counts as alive.
