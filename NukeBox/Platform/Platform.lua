@@ -25,11 +25,8 @@ local addonName, ns = ...
 --   Supports.GraveyardSync     addon messaging APIs available (may be locked during a match)
 --   ObserveGraveyardSync(fn)    register a receiver (id, elapsed, seconds)
 --   SendGraveyardSample(id, elapsed, seconds)  plain success bool; never sends under lockdown
---   Supports.ChatTest          client offers group chat testing methods
---   GetChatTestMethods()      ordered { key, label, available } method descriptors
---   GetChatTestContext()      plain description of group and restriction state
---   SendChatTest(method, channel, text) plain status, detail; channels party/raid/instance
---   ObserveChatTest(callback) receives plain echo message/channel or blocked/forbidden notice
+--   Supports.BGAnnounce        client supports secure /bg macro actions
+--   ConfigureBGAnnounceButton(button, shortcut, text) set secure macro attributes out of combat
 --   Supports.QueueInviteTimer  native queue invitation expiration is available
 --   QueueInviteEvent          event for queue status changes
 --   ReadQueueInvites()        plain { slot, name, seconds } array, hasPending boolean

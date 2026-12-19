@@ -54,32 +54,60 @@ function ns.Graveyard_Init(anchor)
   local bg = frame:CreateTexture(nil, "BACKGROUND")
   bg:SetAllPoints()
   bg:SetColorTexture(0.04, 0.05, 0.07, 0.85)
-  local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  label:SetPoint("CENTER")
-  label:SetJustifyH("LEFT")
   frame:Hide()
 
+  local announce = ns.BGAnnounce_Create(frame)
   local timers, graveyards = {}, {}
   local ticker, lastSent
   local outOfRange = false
-  local displayed
+  local displayRows = {}
+  local rowHeight = 19
 
-  local function Render(text)
+  local function CreateRow(index)
+    local row = CreateFrame("Frame", nil, frame)
+    row:SetHeight(rowHeight)
+    row:SetPoint("TOPLEFT", 8, -5 - (index - 1) * rowHeight)
+    row:SetPoint("RIGHT", frame, "RIGHT", -8, 0)
+    row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    row.label:SetPoint("LEFT")
+    row.label:SetJustifyH("LEFT")
+    row.button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    row.button:SetSize(55, rowHeight)
+    row.button:SetPoint("RIGHT")
+    row.button:SetText("发送")
+    row.button:Disable()
+    row.shortcut = CreateFrame("Frame", nil, row)
+    row.shortcut:SetPoint("TOPLEFT")
+    row.shortcut:SetPoint("BOTTOMRIGHT", row.button, "BOTTOMLEFT", -1, 0)
+    return row
+  end
+
+  local function Render(rows)
     local config = NukeBoxDB.graveyardTimer
     local unlocked = config.enabled and not config.locked
     frame:EnableMouse(unlocked)
-    if not config.enabled or (text == "" and not unlocked) then
+    if not config.enabled or (#rows == 0 and not unlocked) then
       frame:Hide()
       return
     end
-    if text == "" then text = "墓地复活倒计时 · 拖动定位" end
-    if text ~= displayed then
-      displayed = text
-      label:SetText(text)
-      frame:SetSize(math.max(MIN_WIDTH, math.ceil(label:GetStringWidth()) + 20),
-        math.max(24, math.ceil(label:GetStringHeight()) + 10))
+    local placeholder = #rows == 0
+    if placeholder then rows = { { text = "墓地复活倒计时 · 拖动定位" } } end
+    local width = MIN_WIDTH
+    for index, data in ipairs(rows) do
+      local row = displayRows[index] or CreateRow(index)
+      displayRows[index] = row
+      row.label:SetText(data.text)
+      row.button:SetShown(not placeholder)
+      local message = data.message
+      announce:Set(row.button, message)
+      announce:Set(row.shortcut, not unlocked and message or nil, true)
+      width = math.max(width, math.ceil(row.label:GetStringWidth()) + (placeholder and 20 or 80))
+      row:Show()
     end
+    for index = #rows + 1, #displayRows do displayRows[index]:Hide() end
+    frame:SetSize(width, math.max(24, #rows * rowHeight + 10))
     frame:Show()
+    announce.Refresh()
   end
 
   local function Active()
@@ -88,10 +116,10 @@ function ns.Graveyard_Init(anchor)
 
   local function Reset()
     if ticker then ticker:Cancel() end
-    ticker, lastSent, displayed = nil, nil, nil
+    ticker, lastSent = nil, nil
     timers, graveyards = {}, {}
     outOfRange = false
-    Render("")
+    Render({})
   end
 
   local function DiscoverGraveyards()
@@ -149,26 +177,26 @@ function ns.Graveyard_Init(anchor)
     local rows = {}
     for id, graveyard in pairs(graveyards) do
       local timer = timers[id]
-      local text
+      local text, message
       if id == currentID then
         text = string.format("%s · %d 秒", graveyard.name, math.ceil(seconds))
+        message = string.format("%s 复活 %d 秒", graveyard.name, math.ceil(seconds))
       elseif timer then
         local remaining = (timer.deadline - now) % PERIOD
         if remaining == 0 then remaining = PERIOD end
         text = string.format("|cffaaaaaa%s · 约 %d 秒|r", graveyard.name, math.ceil(remaining))
+        message = string.format("%s 复活约 %d 秒", graveyard.name, math.ceil(remaining))
       else
         text = string.format("|cffaaaaaa%s · 未知|r", graveyard.name)
       end
-      rows[#rows + 1] = { name = graveyard.name, id = id, text = text }
+      rows[#rows + 1] = { name = graveyard.name, id = id, text = text, message = message }
     end
     table.sort(rows, function(a, b)
       if a.name == b.name then return tostring(a.id) < tostring(b.id) end
       return a.name < b.name
     end)
 
-    local lines = {}
-    for _, row in ipairs(rows) do lines[#lines + 1] = row.text end
-    Render(table.concat(lines, "\n"))
+    Render(rows)
   end
 
   refresh = Update

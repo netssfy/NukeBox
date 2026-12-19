@@ -779,104 +779,23 @@ end
 P.GraveyardMatchElapsed = P.ObjectiveMatchElapsed
 
 local C_ChatInfo = C_ChatInfo
-local chatTestChannels = { party = "PARTY", raid = "RAID", instance = "INSTANCE_CHAT" }
-local echoChannels = {
-  CHAT_MSG_PARTY = "PARTY", CHAT_MSG_PARTY_LEADER = "PARTY",
-  CHAT_MSG_RAID = "RAID", CHAT_MSG_RAID_LEADER = "RAID",
-  CHAT_MSG_INSTANCE_CHAT = "INSTANCE_CHAT", CHAT_MSG_INSTANCE_CHAT_LEADER = "INSTANCE_CHAT",
-}
+P.Supports.BGAnnounce = type(SecureActionButton_OnClick) == "function" and type(RegisterStateDriver) == "function"
 
-local function HasNativeChatBox()
-  return ChatFrameUtil and type(ChatFrameUtil.OpenChat) == "function"
-end
-
-P.Supports.ChatTest = C_ChatInfo and type(C_ChatInfo.SendChatMessage) == "function" or false
-function P.GetChatTestMethods()
-  return {
-    { key = "api", label = "直接 C_ChatInfo", available = P.Supports.ChatTest },
-    { key = "legacy", label = "旧 SendChatMessage", available = type(SendChatMessage) == "function" },
-    { key = "deferred", label = "延迟 API 0.2 秒", available = P.Supports.ChatTest },
-    { key = "editSend", label = "原生输入框 SendText", available = HasNativeChatBox() },
-    { key = "draft", label = "原生输入框预填", available = HasNativeChatBox() },
-  }
-end
-
-local function ChatBool(value)
-  if value == true then return "是" end
-  if value == false then return "否" end
-  return "未知"
-end
-
-function P.GetChatTestContext()
-  local lockdown = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
-  return "战斗：" .. ChatBool(plain(InCombatLockdown()))
-    .. "　聊天锁定：" .. ChatBool(lockdown and plain(lockdown()))
-    .. "\n普通小队：" .. ChatBool(plain(IsInGroup(LE_PARTY_CATEGORY_HOME)))
-    .. "　普通团队：" .. ChatBool(plain(IsInRaid(LE_PARTY_CATEGORY_HOME)))
-    .. "　副本队伍：" .. ChatBool(plain(IsInGroup(LE_PARTY_CATEGORY_INSTANCE)))
-end
-
-local function NativeChatTest(channel, message, send)
-  if not HasNativeChatBox() then return "unsupported", "没有原生输入框接口" end
-  local existing = ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow()
-  if existing and existing.GetText and plain(existing:GetText()) ~= "" then
-    return "busy", "原生聊天框已有内容"
-  end
-  local editBox = ChatFrameUtil.OpenChat(nil, DEFAULT_CHAT_FRAME)
-  if not editBox or not editBox.SetChatType or not editBox.UpdateHeader or not editBox.GetChatType then
-    return "unsupported", "无法读取原生输入框"
-  end
-  editBox:SetChatType(channel)
-  editBox:UpdateHeader()
-  local actual = plain(editBox:GetChatType())
-  if actual ~= channel then
-    if editBox.ClearChat then editBox:ClearChat() end
-    return "redirected", "原生频道变为 " .. tostring(actual or "未知")
-  end
-  editBox:SetText(message)
-  if not send then return "draft", "已预填，按回车发送" end
-  if not editBox.SendText then return "unsupported", "没有 SendText 方法" end
-
-  local ok, err = pcall(editBox.SendText, editBox, 1)
-  if plain(editBox:GetText()) == message and editBox.ClearChat then
-    editBox:ClearChat()
-  end
-  if not ok then return "error", tostring(plain(err) or "受限错误") end
-  return "submitted", "输入框发送调用返回"
-end
-
-function P.SendChatTest(method, channelKey, message)
-  local channel = chatTestChannels[channelKey]
-  if not channel then return "unsupported", "未知频道" end
-  local ok, status, detail
-  if method == "editSend" or method == "draft" then
-    ok, status, detail = pcall(NativeChatTest, channel, message, method == "editSend")
+function P.ConfigureBGAnnounceButton(button, shortcut, message)
+  button:RegisterForClicks("AnyUp", "AnyDown")
+  button:SetAttribute("useOnKeyDown", false)
+  local command = "/bg " .. message
+  if shortcut then
+    button:SetAttribute("alt-type1", "macro")
+    button:SetAttribute("alt-macrotext1", command)
+    button:SetAttribute("shift-type1", "macro")
+    button:SetAttribute("shift-macrotext1", command)
   else
-    local send = method == "legacy" and SendChatMessage or C_ChatInfo and C_ChatInfo.SendChatMessage
-    if method == "legacy" and not SendChatMessage then send = nil end
-    if type(send) ~= "function" then return "unsupported", "没有发送接口" end
-    ok, status = pcall(send, message, channel)
-    if ok then return "submitted", "发送调用返回" end
+    button:SetAttribute("*type1", "macro")
+    button:SetAttribute("*macrotext1", command)
+    button:SetAttribute("*type2", "macro")
+    button:SetAttribute("*macrotext2", command)
   end
-  if not ok then return "error", tostring(plain(status) or "受限错误") end
-  return status, detail
-end
-
-function P.ObserveChatTest(callback)
-  local frame = CreateFrame("Frame")
-  for event in pairs(echoChannels) do frame:RegisterEvent(event) end
-  frame:RegisterEvent("ADDON_ACTION_BLOCKED")
-  frame:RegisterEvent("ADDON_ACTION_FORBIDDEN")
-  frame:SetScript("OnEvent", function(_, event, first, second)
-    if echoChannels[event] then
-      local message = plain(first)
-      if type(message) == "string" and message:match("^NukeBox%-ChatTest ") then
-        callback("echo", message, echoChannels[event])
-      end
-    elseif plain(first) == addonName then
-      callback("blocked", event, plain(second))
-    end
-  end)
 end
 
 local GRAVEYARD_PREFIX = "NukeBoxGY1"

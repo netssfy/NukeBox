@@ -54,22 +54,21 @@ local function SaveCountdowns(key, started, elapsed, now, active)
     and { key = key, started = started, elapsed = elapsed, timers = timers } or nil
 end
 
-local function CreateRow(parent, index, onAnnounce)
-  local row = CreateFrame("Button", nil, parent)
+local function CreateRow(parent, index)
+  local row = CreateFrame("Frame", nil, parent)
   row:SetHeight(ROW_HEIGHT)
   row:SetPoint("TOPLEFT", parent, "TOPLEFT", 8, -23 - (index - 1) * ROW_HEIGHT)
   row:SetPoint("RIGHT", parent, "RIGHT", -8, 0)
   local time = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  row:RegisterForClicks("LeftButtonUp")
-  row:SetScript("OnClick", function()
-    if IsAltKeyDown() or IsShiftKeyDown() then onAnnounce(row.entry) end
-  end)
   local button = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
   button:SetSize(55, ROW_HEIGHT)
   button:SetPoint("RIGHT")
-  button:SetText("复制")
-  button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  button:SetScript("OnClick", function() onAnnounce(row.entry) end)
+  button:SetText("发送")
+  button:Disable()
+  local shortcut = CreateFrame("Frame", nil, row)
+  shortcut:SetPoint("TOPLEFT")
+  shortcut:SetPoint("BOTTOMRIGHT", button, "BOTTOMLEFT", -1, 0)
+  row.shortcut = shortcut
   row.announce = button
   time:SetPoint("RIGHT", button, "LEFT", -5, 0)
   time:SetWidth(52)
@@ -119,7 +118,6 @@ function ns.ObjectiveTimers_Init(anchor)
   handle:EnableMouse(true)
   handle:RegisterForDrag("LeftButton")
   local moving
-  local copyBox
   local function StopMoving()
     if not moving then return end
     moving = false
@@ -135,11 +133,11 @@ function ns.ObjectiveTimers_Init(anchor)
   handle:SetScript("OnDragStop", StopMoving)
   frame:SetScript("OnHide", function()
     StopMoving()
-    if copyBox then copyBox:GetParent():Hide() end
   end)
   local heading = handle:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   heading:SetPoint("TOPLEFT", 8, -5)
   frame:Hide()
+  local announce = ns.BGAnnounce_Create(frame)
 
   local ticker
   local currentBattleground
@@ -148,49 +146,8 @@ function ns.ObjectiveTimers_Init(anchor)
   local pendingRestore = NukeBoxDB.objectiveTimers.resume
   local enteredWorld = false
 
-  local function ShowCopyBox(command)
-    if not copyBox then
-      local panel = CreateFrame("Frame", nil, frame)
-      panel:SetSize(400, 66)
-      panel:SetPoint("CENTER", UIParent, "CENTER", 0, 95)
-      panel:SetFrameStrata("DIALOG")
-      local background = panel:CreateTexture(nil, "BACKGROUND")
-      background:SetAllPoints()
-      background:SetColorTexture(0.04, 0.05, 0.07, 0.97)
-      local help = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      help:SetPoint("TOP", 0, -10)
-      help:SetText("Ctrl+C 复制，Esc 关闭，再粘贴到游戏聊天框发送")
-      copyBox = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
-      copyBox:SetSize(366, 24)
-      copyBox:SetPoint("TOP", 0, -30)
-      copyBox:SetAutoFocus(false)
-      local function Close(self)
-        self:ClearFocus()
-        panel:Hide()
-      end
-      copyBox:SetScript("OnEscapePressed", Close)
-      copyBox:SetScript("OnEnterPressed", Close)
-      panel:SetScript("OnHide", function() copyBox:ClearFocus() end)
-    end
-    copyBox:SetText(command)
-    copyBox:GetParent():Show()
-    copyBox:SetFocus()
-    copyBox:HighlightText()
-  end
-
-  local function Announce(entry)
-    if not entry or currentBattleground ~= P.GetObjectiveBattleground() then return end
-    local now = GetTime()
-    if not entry.deadline or entry.deadline <= now then
-      ns.Print("该资源点没有可发送的剩余时间。")
-      return
-    end
-    local message = entry.name .. " " .. FormatTime(entry, now)
-    ShowCopyBox("/p " .. message)
-  end
-
   local function DisplayRow(index, name, time, entry)
-    local row = rows[index] or CreateRow(frame, index, Announce)
+    local row = rows[index] or CreateRow(frame, index)
     rows[index] = row
     row.entry = entry
     row.name:SetText(name)
@@ -200,12 +157,10 @@ function ns.ObjectiveTimers_Init(anchor)
       row.name:SetTextColor(1, 0.82, 0)
     end
     row.time:SetText(time)
-    if row.announce then
-      row.announce:SetShown(entry ~= nil)
-      local canAnnounce = entry ~= nil and entry.deadline ~= nil
-      row.announce:SetEnabled(canAnnounce)
-      row:EnableMouse(canAnnounce)
-    end
+    row.announce:SetShown(entry ~= nil)
+    local message = entry and entry.deadline and entry.name .. " " .. time or nil
+    announce:Set(row.announce, message)
+    announce:Set(row.shortcut, message, true)
     row:Show()
   end
 
@@ -285,6 +240,7 @@ function ns.ObjectiveTimers_Init(anchor)
     frame:SetHeight(28 + count * ROW_HEIGHT)
     frame.hasActiveObjectives = count > 0
     ns.ObjectiveTimers_ApplyVisibility()
+    announce.Refresh()
   end
 
   frame:RegisterEvent("PLAYER_ENTERING_WORLD")

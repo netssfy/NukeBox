@@ -16,7 +16,7 @@ UI/Allies.lua
 UI/Markers.lua
 UI/TestMode.lua
 UI/KeyCooldowns.lua
-UI/ChatTest.lua
+UI/BGAnnounce.lua
 UI/Options.lua
 UI/Graveyard.lua
 UI/QueueTimer.lua

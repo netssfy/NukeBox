@@ -1,7 +1,7 @@
 local addonName, ns = ...
 
 local Settings = Settings
-local category, chatTestCategory
+local category
 local pages = {}
 
 local function Label(parent, template, text, x, y)
@@ -448,20 +448,6 @@ local function CreateOtherPage()
   Settings.RegisterCanvasLayoutSubcategory(category, page, "其他")
 end
 
-local function CreateChatTestPage()
-  local page = Page("NukeBox · 聊天测试", "每次点击发送一条带编号的测试信息；预填按钮需手动回车。", true)
-  ns.ChatTest_Create(page)
-  chatTestCategory = Settings.RegisterCanvasLayoutSubcategory(category, page.optionsRoot, "聊天测试")
-end
-
-function ns.Options_OpenChatTest()
-  if chatTestCategory then
-    Settings.OpenToCategory(chatTestCategory:GetID())
-  else
-    ns.Print("当前客户端没有聊天测试接口。")
-  end
-end
-
 local function AddBattlegroundPages()
   for _, battleground in ipairs(ns.Platform.Battlegrounds or {}) do
     local function DB() return NukeBoxDB.battlegrounds[battleground.key] end
@@ -518,7 +504,6 @@ function ns.Options_Init()
   Settings.RegisterCanvasLayoutSubcategory(category, page, "职业标记")
   if ns.Platform.Supports.KeyCooldowns then CreateKeyCooldownsPage() end
   if ns.Platform.Supports.QueueInviteTimer or ns.Platform.Supports.GraveyardTimer then CreateOtherPage() end
-  if ns.Platform.Supports.ChatTest then CreateChatTestPage() end
 end
 
 function ns.Options_Open()
