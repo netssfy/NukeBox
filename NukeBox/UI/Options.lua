@@ -11,14 +11,32 @@ local function Label(parent, template, text, x, y)
   return label
 end
 
-local function Page(title, description)
-  local page = CreateFrame("Frame")
+local function PageIsShown(page)
+  return (page.optionsRoot or page):IsShown()
+end
+
+local function Page(title, description, scrollable)
+  local root = CreateFrame("Frame")
+  root:Hide()
+  local page = root
+  if scrollable then
+    local scroll = CreateFrame("ScrollFrame", nil, root, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", root, "TOPLEFT")
+    scroll:SetPoint("BOTTOMRIGHT", root, "BOTTOMRIGHT", -28, 0)
+    page = CreateFrame("Frame", nil, scroll)
+    page:SetSize(1, 1)
+    page.optionsRoot, page.scroll = root, scroll
+    scroll:SetScrollChild(page)
+    scroll:HookScript("OnSizeChanged", function(self)
+      page:SetWidth(math.max(1, self:GetWidth()))
+      if PageIsShown(page) then ns.Options_Refresh() end
+    end)
+  end
   page.refresh = {}
   page.y = -76
-  page:Hide()
   Label(page, "GameFontNormalLarge", title, 20, -20)
   Label(page, "GameFontHighlight", description, 20, -48)
-  page:SetScript("OnShow", ns.Options_Refresh)
+  root:SetScript("OnShow", ns.Options_Refresh)
   pages[#pages + 1] = page
   return page
 end
@@ -120,20 +138,258 @@ end
 
 function ns.Options_Refresh()
   for _, page in ipairs(pages) do
-    if page:IsShown() then
+    if PageIsShown(page) then
       for _, refresh in ipairs(page.refresh) do refresh() end
     end
   end
 end
 
+local function CreateCooldownEntryPicker(page, mode)
+  if mode.title then Label(page, "GameFontNormal", mode.title, 20, page.y - 52) end
+  Label(page, "GameFontDisable", mode.hint, 20, page.y - 72)
+
+  local top = page.y - 94
+  local content = CreateFrame("Frame", nil, page)
+  content:SetPoint("TOPLEFT", page, "TOPLEFT", 20, top)
+  content:SetSize(1, 1)
+
+  local size, gap = 38, 8
+  local headings, buttons = {}, {}
+  for i, name in ipairs(mode.groups) do
+    headings[i] = Label(content, "GameFontNormal", name, 0, 0)
+  end
+  local empty = Label(content, "GameFontDisable", "原生冷却组暂无候选项目。", 0, -4)
+
+  local function RefreshButton(button)
+    local selected = mode.isSelected(button.entry)
+    local marked = selected
+    if mode.isMarked then marked = mode.isMarked(button.entry) end
+    local dimmed = mode.dimUnselected and not marked or false
+    if mode.isDimmed then dimmed = mode.isDimmed(button.entry) end
+    button.icon:SetDesaturated(not not dimmed)
+    button.icon:SetAlpha(dimmed and 0.48 or 1)
+    local showVoice = mode.voiceBadge and mode.voiceBadge(button.entry)
+    button.markBackground:SetShown(not not showVoice)
+    button.mark:SetShown(not not showVoice)
+    if showVoice then
+      button.mark:SetAtlas(marked and "voicechat-icon-speaker" or "voicechat-icon-speaker-mute")
+    end
+    if mode.isMarked and selected then
+      ns.SetBorderColor(button.border, 1, 0.82, 0.25, 1)
+    elseif marked then
+      ns.SetBorderColor(button.border, 0.30, 0.82, 0.42, 1)
+    else
+      ns.SetBorderColor(button.border, 0.34, 0.37, 0.41, 0.8)
+    end
+  end
+
+  local function ShowTooltip(button)
+    GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+    GameTooltip:SetText(button.entry.name or "冷却项目")
+    GameTooltip:AddLine(mode.status(button.entry), 0.8, 0.8, 0.8)
+    GameTooltip:Show()
+  end
+
+  local function CreateButton()
+    local button = CreateFrame("Button", nil, content)
+    button:SetSize(size, size)
+    if mode.rightClick then button:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("TOPLEFT", 1, -1)
+    icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    button.icon = icon
+    button.border = ns.AddBorder(button, 1, 0.34, 0.37, 0.41, 0.8)
+    local markBackground = button:CreateTexture(nil, "OVERLAY", nil, 0)
+    markBackground:SetColorTexture(0.04, 0.05, 0.07, 0.88)
+    markBackground:SetSize(20, 20)
+    markBackground:SetPoint("BOTTOMRIGHT", -1, 1)
+    button.markBackground = markBackground
+    local mark = button:CreateTexture(nil, "OVERLAY", nil, 1)
+    mark:SetSize(16, 16)
+    mark:SetPoint("CENTER", markBackground, "CENTER")
+    button.mark = mark
+    button:SetScript("OnEnter", ShowTooltip)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    button:SetScript("OnClick", function(self, mouseButton)
+      mode.onClick(self.entry, mouseButton)
+      for _, existing in ipairs(buttons) do
+        if existing:IsShown() then RefreshButton(existing) end
+      end
+      ShowTooltip(self)
+    end)
+    return button
+  end
+
+  local function Refresh()
+    local layout = mode.readLayout()
+    if mode.onRefresh then mode.onRefresh(layout) end
+    local width = math.max(1, page:GetWidth() - 40)
+    local columns = math.max(1, math.floor((width + gap) / (size + gap)))
+    content:SetWidth(width)
+    local y, count = 4, 0
+    for group, heading in ipairs(headings) do
+      local entries = layout and layout[group] or {}
+      heading:SetShown(#entries > 0)
+      if #entries > 0 then
+        heading:ClearAllPoints()
+        heading:SetPoint("TOPLEFT", 0, -y)
+        y = y + 22
+        for i, entry in ipairs(entries) do
+          count = count + 1
+          local button = buttons[count] or CreateButton()
+          buttons[count] = button
+          button.entry = entry
+          button.icon:SetTexture(entry.texture)
+          button:ClearAllPoints()
+          button:SetPoint("TOPLEFT", (i - 1) % columns * (size + gap),
+            -y - math.floor((i - 1) / columns) * (size + gap))
+          RefreshButton(button)
+          button:Show()
+        end
+        y = y + math.ceil(#entries / columns) * (size + gap) + 7
+      end
+    end
+    for i = count + 1, #buttons do
+      buttons[i]:Hide()
+      buttons[i].entry = nil
+    end
+    empty:SetShown(count == 0)
+    local height = math.max(24, y)
+    content:SetHeight(height)
+    local scroll = page.scroll
+    page:SetHeight(math.max(scroll:GetHeight(), -top + height + 20))
+    scroll:UpdateScrollChildRect()
+    scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), scroll:GetVerticalScrollRange()))
+  end
+
+  page.refresh[#page.refresh + 1] = Refresh
+  return Refresh
+end
+
+local function CreateVoiceEntryPicker(page)
+  CreateCooldownEntryPicker(page, {
+    title = "播报项目", hint = "点击图标切换语音，扬声器显示播报状态。",
+    groups = { "重要技能", "效能技能", "物品冷却" },
+    readLayout = ns.KeyCooldowns_GetVoiceLayout,
+    isSelected = ns.KeyCooldowns_IsVoiceEntryEnabled,
+    voiceBadge = function() return true end,
+    dimUnselected = true,
+    status = function(entry)
+      return ns.KeyCooldowns_IsVoiceEntryEnabled(entry) and "语音已开启，点击关闭" or "语音已关闭，点击开启"
+    end,
+    onClick = function(entry)
+      ns.KeyCooldowns_SetVoiceEntryEnabled(entry, not ns.KeyCooldowns_IsVoiceEntryEnabled(entry))
+    end,
+  })
+end
+
+local function CreateKeyCooldownLayoutEditor(page)
+  local P = ns.Platform
+  local supportsVoice = P.Supports.CooldownVoice
+  local groups = { "重要技能", "效能技能", "物品冷却", "未追踪" }
+  local selected
+  local selection = Label(page, "GameFontHighlight", "冷却组 · 请选择一个技能或物品", 20, page.y - 52)
+  local actions = {}
+  local voiceButton, Refresh
+  local function RefreshActions()
+    local writable = P.CanEditKeyCooldownLayout()
+    local label = selected and ((selected.name or "冷却项目") .. " · " .. groups[selected.group]) or "请选择一个技能或物品"
+    if not writable then label = label .. "（分组编辑需脱战）" end
+    selection:SetText("冷却组 · " .. label)
+    for group, button in ipairs(actions) do
+      button:SetEnabled(writable and selected and selected.group ~= group and selected.targets[group] or false)
+    end
+    if voiceButton then
+      local available = selected and selected.group ~= 4
+      voiceButton:SetEnabled(not not available)
+      voiceButton:SetText(available and ns.KeyCooldowns_IsVoiceEntryEnabled(selected) and "关闭语音" or "开启语音")
+    end
+  end
+  for group, name in ipairs(groups) do
+    local destination = group
+    local button = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    button:SetSize(82, 25)
+    button:SetPoint("TOPLEFT", 20 + (group - 1) * 88, page.y - 72)
+    button:SetText(name)
+    button:SetEnabled(false)
+    button:SetScript("OnClick", function()
+      if not selected then return end
+      local ok, reason = P.SetKeyCooldownGroup(selected.id, destination)
+      if not ok then ns.Print(reason) end
+      ns.KeyCooldowns_Refresh()
+    end)
+    actions[group] = button
+  end
+  if supportsVoice then
+    voiceButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    voiceButton:SetSize(96, 25)
+    voiceButton:SetPoint("LEFT", actions[#groups], "RIGHT", 10, 0)
+    voiceButton:SetEnabled(false)
+    voiceButton:SetText("开启语音")
+    voiceButton:SetScript("OnClick", function()
+      if not selected or selected.group == 4 then return end
+      ns.KeyCooldowns_SetVoiceEntryEnabled(selected, not ns.KeyCooldowns_IsVoiceEntryEnabled(selected))
+      Refresh()
+    end)
+  end
+  page.y = page.y - 32
+  Refresh = CreateCooldownEntryPicker(page, {
+    hint = supportsVoice and "左键选择后移动分组，右键切换语音，扬声器显示播报状态。" or "点击图标选择，再点击上方分组移动。",
+    groups = groups,
+    readLayout = P.ReadKeyCooldownCandidates,
+    isSelected = function(entry) return selected and selected.id == entry.id end,
+    voiceBadge = supportsVoice and function(entry) return entry.group ~= 4 end or nil,
+    isMarked = supportsVoice and function(entry)
+      return entry.group ~= 4 and ns.KeyCooldowns_IsVoiceEntryEnabled(entry)
+    end or nil,
+    isDimmed = supportsVoice and function(entry)
+      return entry.group ~= 4 and not ns.KeyCooldowns_IsVoiceEntryEnabled(entry)
+    end or nil,
+    rightClick = supportsVoice,
+    status = function(entry)
+      if not supportsVoice then return groups[entry.group] .. " · 点击选择" end
+      if entry.group == 4 then return "未追踪 · 加入冷却组后可配置语音" end
+      local state = ns.KeyCooldowns_IsVoiceEntryEnabled(entry) and "语音已开启" or "语音已关闭"
+      return groups[entry.group] .. " · " .. state .. " · 右键切换"
+    end,
+    onClick = function(entry, mouseButton)
+      selected = entry
+      if supportsVoice and mouseButton == "RightButton" and entry.group ~= 4 then
+        ns.KeyCooldowns_SetVoiceEntryEnabled(entry, not ns.KeyCooldowns_IsVoiceEntryEnabled(entry))
+      end
+      RefreshActions()
+    end,
+    onRefresh = function(layout)
+      local id = selected and selected.id
+      selected = nil
+      if id then
+        for _, entries in ipairs(layout or {}) do
+          for _, entry in ipairs(entries) do
+            if entry.id == id then selected = entry end
+          end
+        end
+      end
+      RefreshActions()
+    end,
+  })
+  page:RegisterEvent("PLAYER_REGEN_DISABLED")
+  page:RegisterEvent("PLAYER_REGEN_ENABLED")
+  page:HookScript("OnEvent", function(_, event)
+    if PageIsShown(page) and (event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED") then Refresh() end
+  end)
+end
+
 local function CreateKeyCooldownsPage()
-  local page = Page("NukeBox · 关键技能", "队列随原生冷却设置更新。数值输入后点击确定或按回车保存。")
+  local scrollable = ns.Platform.Supports.KeyCooldownEditing or ns.Platform.Supports.CooldownVoice
+  local page = Page("NukeBox · 关键技能", "队列随原生冷却设置更新。数值输入后点击确定或按回车保存。", scrollable)
   Check(page, "显示个人冷却队列", ns.KeyCooldowns_GetConfig, "enabled", ns.KeyCooldowns_Refresh)
   Check(page, "锁定冷却组位置（解锁后整体拖动）", ns.KeyCooldowns_GetConfig, "locked", ns.KeyCooldowns_Refresh)
   Check(page, "锁定冷却就绪提示位置（解锁后拖动提示框）", ns.KeyCooldowns_GetConfig, "centerLocked", ns.KeyCooldowns_ApplyCenterSettings)
   Number(page, "冷却就绪提示时长（秒）", ns.KeyCooldowns_GetConfig, "centerDuration", ns.KeyCooldowns_ApplyCenterSettings, 0.5, 10)
+  local voiceTest
   if ns.Platform.Supports.CooldownVoice then
-    Check(page, "冷却就绪语音", ns.KeyCooldowns_GetConfig, "voice")
+    Check(page, "冷却语音播报", ns.KeyCooldowns_GetConfig, "voice")
     Number(page, "语音速度（0 为正常）", ns.KeyCooldowns_GetConfig, "voiceRate", ns.Options_Refresh, -10, 10, true)
     if ns.Platform.Supports.CooldownDialogSound then
       local dialog = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
@@ -149,16 +405,14 @@ local function CreateKeyCooldownsPage()
       page.refresh[#page.refresh + 1] = RefreshDialog
       page:RegisterEvent("CVAR_UPDATE")
       page:SetScript("OnEvent", function()
-        if page:IsShown() then RefreshDialog() end
+        if PageIsShown(page) then RefreshDialog() end
       end)
       page.y = page.y - 32
     end
-    local voiceTest = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    voiceTest = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     voiceTest:SetSize(92, 25)
-    voiceTest:SetPoint("TOPLEFT", 20, page.y - 8)
     voiceTest:SetText("测试语音")
     voiceTest:SetScript("OnClick", ns.KeyCooldowns_TestVoice)
-    page.y = page.y - 34
   end
 
   local button = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
@@ -168,7 +422,15 @@ local function CreateKeyCooldownsPage()
   local preview = ns.KeyCooldowns_CreatePreview(page)
   preview:SetPoint("LEFT", button, "RIGHT", 14, 0)
   button:SetScript("OnClick", function() ns.KeyCooldowns_PlayPreview(preview) end)
-  Settings.RegisterCanvasLayoutSubcategory(category, page, "关键技能")
+  if voiceTest then
+    voiceTest:SetPoint("LEFT", preview, "RIGHT", 18, 0)
+  end
+  if ns.Platform.Supports.KeyCooldownEditing then
+    CreateKeyCooldownLayoutEditor(page)
+  elseif voiceTest then
+    CreateVoiceEntryPicker(page)
+  end
+  Settings.RegisterCanvasLayoutSubcategory(category, page.optionsRoot or page, "关键技能")
 end
 
 local function CreateOtherPage()

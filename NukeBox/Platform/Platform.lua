@@ -35,7 +35,15 @@ local addonName, ns = ...
 --   CharacterKey()             plain stable character key or nil
 --   ObserveKeyCooldownLayout(owner, callback) observes native layout edits
 --   ReadKeyCooldownLayout()   three ordered arrays of plain entries (id, texture, optional name, spellID, chargeSpellID, baseSpellID, charges, slot, itemID)
+--   Supports.KeyCooldownEditing native layout can be edited
+--   ReadKeyCooldownCandidates() four ordered arrays, fourth is hidden active; entries also have group and targets (allowed destination group flags)
+--   CanEditKeyCooldownLayout() plain boolean; layout is currently writable
+--   SetKeyCooldownGroup(id, group) updates and saves native layout; returns success boolean and optional error text
 --   SetKeyCooldown(widget, entry) applies native timer; returns plain active boolean (nil if uncertain), optional plain remaining seconds
+--   KeyCooldownFailureEvents   optional array of player cast failure events
+--   FailedKeyCooldownSpell(...) plain player spell ID or nil
+--   ObserveKeyCooldownAttempts(callback) optional observation of attempted native actions, callback receives plain spell ID
+--   ReadBlockedKeyCooldown(entry) plain active boolean (nil if uncertain), optional plain remaining seconds; requires exhausted charges
 --   Supports.CooldownDialogSound  game dialog sound setting is available
 --   IsCooldownDialogSoundEnabled() plain boolean
 --   SetCooldownDialogSound(enabled) updates the game dialog sound CVar

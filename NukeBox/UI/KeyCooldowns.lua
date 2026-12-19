@@ -8,10 +8,12 @@ local COLORS = { { 0.94, 0.28, 0.28 }, { 0.27, 0.58, 1 }, { 0.29, 0.80, 0.42 } }
 local bar, centerAnchor, centerPlaceholder, groupGrip
 local groupMoving
 local rows = {}
-local voiceNames = {}
+local voiceEntries = {}
+local voiceLayout
 local voicePending = false
 local voiceErrorReported = false
 local voiceTest
+local lastBlockedVoice
 
 function ns.KeyCooldowns_GetConfig()
   local key = P.CharacterKey()
@@ -22,6 +24,7 @@ function ns.KeyCooldowns_GetConfig()
   end
   local config = characters[key]
   if config.voice == nil then config.voice = true end
+  if type(config.voiceDisabled) ~= "table" then config.voiceDisabled = {} end
   if config.voiceRate == nil then config.voiceRate = P.GetCooldownVoiceRate() end
   if config.locked == nil then config.locked = true end
   if config.centerLocked == nil then config.centerLocked = true end
@@ -42,18 +45,47 @@ function ns.KeyCooldowns_GetConfig()
   return config
 end
 
-local function QueueVoice(name)
+local function VoiceEntryKey(entry)
+  if entry.slot and entry.itemID then return "item:" .. entry.itemID end
+  local spellID = not entry.slot and (entry.baseSpellID or entry.chargeSpellID or entry.spellID)
+  if spellID then return "spell:" .. spellID end
+  return "entry:" .. entry.id
+end
+
+local function IsVoiceEntryEnabled(config, entry)
+  return config and not config.voiceDisabled[VoiceEntryKey(entry)]
+end
+
+function ns.KeyCooldowns_GetVoiceLayout()
+  return voiceLayout
+end
+
+function ns.KeyCooldowns_IsVoiceEntryEnabled(entry)
+  return IsVoiceEntryEnabled(ns.KeyCooldowns_GetConfig(), entry)
+end
+
+function ns.KeyCooldowns_SetVoiceEntryEnabled(entry, enabled)
   local config = ns.KeyCooldowns_GetConfig()
-  if not P.Supports.CooldownVoice or not config or not config.voice then return end
-  voiceNames[#voiceNames + 1] = name or "技能"
+  if config then config.voiceDisabled[VoiceEntryKey(entry)] = not enabled and true or nil end
+end
+
+local function QueueVoice(entry)
+  local config = ns.KeyCooldowns_GetConfig()
+  if not P.Supports.CooldownVoice or not config or not config.voice or not IsVoiceEntryEnabled(config, entry) then return end
+  voiceEntries[#voiceEntries + 1] = entry
   if voicePending then return end
   voicePending = true
   C_Timer.After(0.22, function()
     voicePending = false
-    local names = voiceNames
-    voiceNames = {}
+    local entries = voiceEntries
+    voiceEntries = {}
     local current = ns.KeyCooldowns_GetConfig()
-    if current and current.enabled and current.voice and #names > 0 then
+    if not current or not current.enabled or not current.voice then return end
+    local names = {}
+    for _, item in ipairs(entries) do
+      if IsVoiceEntryEnabled(current, item) then names[#names + 1] = item.name or "技能" end
+    end
+    if #names > 0 then
       local ok, detail = P.SpeakCooldown(table.concat(names, "、") .. "，已就绪", current.voiceRate)
       if not ok and not voiceErrorReported then
         ns.Print("冷却语音不可用：" .. detail)
@@ -237,6 +269,22 @@ local function CreateIcon(parent)
   glint:SetPoint("TOPRIGHT", -1, -1)
   glint:SetHeight(1)
   glint:SetColorTexture(1, 1, 1, 0.18)
+
+  local warning = CreateFrame("Frame", nil, trim)
+  warning:SetAllPoints()
+  ns.AddBorder(warning, 3, 1, 0.32, 0.08, 1)
+  local flash = warning:CreateAnimationGroup()
+  for i = 1, 2 do
+    local pulse = flash:CreateAnimation("Alpha")
+    pulse:SetFromAlpha(1)
+    pulse:SetToAlpha(0.15)
+    pulse:SetDuration(0.35)
+    pulse:SetOrder(i)
+  end
+  flash:SetScript("OnFinished", function() warning:Hide() end)
+  warning.flash = flash
+  warning:Hide()
+  icon.warning = warning
 
   return icon
 end
@@ -440,6 +488,9 @@ end
 
 local function Finish(icon)
   if not icon.active then return end
+  icon.warning.flash:Stop()
+  icon.warning:Hide()
+  icon.lastBlocked = nil
   icon.active = false
   icon.seconds = nil
   if icon.x then
@@ -447,7 +498,7 @@ local function Finish(icon)
     AnimateIcon(icon, icon.x - 10, icon.scale * 0.65, 0, 0.30, true)
   end
   PlayCenter(icon.entry.texture, icon.row.priority)
-  QueueVoice(icon.entry.name)
+  QueueVoice(icon.entry)
 end
 
 local function AcquireIcon(row)
@@ -467,6 +518,9 @@ end
 
 local function ReleaseIcon(icon)
   icon.active, icon.exiting, icon.seconds, icon.x = false, false, nil, nil
+  icon.warning.flash:Stop()
+  icon.warning:Hide()
+  icon.lastBlocked = nil
   icon.timer:Clear()
   StopIconMotion(icon)
   icon:Hide()
@@ -511,9 +565,13 @@ local function UpdateTimers(rebuilding)
         if icon.exiting then StopIconMotion(icon) end
         icon.active, icon.exiting = true, false
         icon.seconds = seconds
+        icon.secondsReadAt = GetTime()
       else
         icon.active = false
         icon.seconds = nil
+        icon.warning.flash:Stop()
+        icon.warning:Hide()
+        icon.lastBlocked = nil
         if rebuilding or active == nil then icon.exiting = false end
       end
     end
@@ -522,21 +580,60 @@ local function UpdateTimers(rebuilding)
   LayoutGroup()
 end
 
+local function NotifyBlockedSpell(spellID, alreadyCooling)
+  local config = ns.KeyCooldowns_GetConfig()
+  if not config or not config.enabled then return end
+  for _, row in ipairs(rows) do
+    for _, icon in ipairs(row.icons) do
+      local entry = icon.entry
+      if not entry.slot and (entry.spellID == spellID or entry.chargeSpellID == spellID
+        or entry.baseSpellID == spellID) then
+        local now = GetTime()
+        if icon.lastBlocked and now - icon.lastBlocked < 1 then return end
+        -- A post-hook also runs after successful casts. Use the state from
+        -- before the attempt to distinguish a skill already in the queue.
+        if alreadyCooling and (not icon.active or (icon.seconds and icon.secondsReadAt
+          and now >= icon.secondsReadAt + icon.seconds)) then return end
+        local active, seconds = P.ReadBlockedKeyCooldown(entry)
+        if active ~= true then return end
+        if not icon.active then UpdateTimers(false) end
+        if not icon.active then return end
+
+        icon.lastBlocked = now
+        icon.warning.flash:Stop()
+        icon.warning:Show()
+        icon.warning.flash:Play()
+        if P.Supports.CooldownVoice and config.voice and IsVoiceEntryEnabled(config, entry)
+          and (not lastBlockedVoice or now - lastBlockedVoice >= 2) then
+          lastBlockedVoice = now
+          local message = seconds and seconds > 0 and ("还剩 " .. math.ceil(seconds) .. " 秒") or "冷却中"
+          local ok, detail = P.SpeakCooldown((entry.name or "技能") .. "，" .. message, config.voiceRate)
+          if not ok and not voiceErrorReported then ns.Print("冷却语音不可用：" .. detail) end
+          voiceErrorReported = not ok
+        end
+        return
+      end
+    end
+  end
+end
+
 function ns.KeyCooldowns_Refresh()
   if not bar then return end
   LayoutCenter()
   PlaceCenter()
   PlaceGroup()
   local config = ns.KeyCooldowns_GetConfig()
-  local layout = config and config.enabled and P.ReadKeyCooldownLayout()
+  voiceLayout = config and P.ReadKeyCooldownLayout()
+  local layout = config and config.enabled and voiceLayout
   local count = 0
   for i, row in ipairs(rows) do
     SetRow(row, layout and layout[i] or {})
     count = count + #row.icons
   end
-  if count == 0 then voiceNames = {}; ClearCenter() end
+  if count == 0 then voiceEntries = {}; ClearCenter() end
   UpdateTimers(true)
   ns.Controls_Refresh()
+  ns.Options_Refresh()
 end
 
 function ns.KeyCooldowns_TestVoice()
@@ -654,14 +751,25 @@ function ns.KeyCooldowns_Init()
     bar:RegisterEvent(event)
   end
   for _, event in ipairs(P.KeyCooldownEvents.update) do bar:RegisterEvent(event) end
+  local failureEvents = {}
+  for _, event in ipairs(P.KeyCooldownFailureEvents or {}) do
+    failureEvents[event] = true
+    bar:RegisterUnitEvent(event, "player")
+  end
   bar:RegisterEvent("DISPLAY_SIZE_CHANGED")
   local voiceEvents = P.CooldownVoiceEvents
   if P.Supports.CooldownVoice and voiceEvents then
     bar:RegisterEvent(voiceEvents.started)
     bar:RegisterEvent(voiceEvents.failed)
   end
-  bar:SetScript("OnEvent", function(_, event, _utteranceID, status)
+  bar:SetScript("OnEvent", function(_, event, ...)
+    if failureEvents[event] then
+      local spellID = P.FailedKeyCooldownSpell(...)
+      if spellID then NotifyBlockedSpell(spellID) end
+      return
+    end
     if voiceEvents and (event == voiceEvents.started or event == voiceEvents.failed) then
+      local _, status = ...
       if voiceTest then
         voiceTest = nil
         if event == voiceEvents.started then
@@ -675,5 +783,8 @@ function ns.KeyCooldowns_Init()
     ScheduleRefresh(rebuildEvents[event] or event == "DISPLAY_SIZE_CHANGED")
   end)
   P.ObserveKeyCooldownLayout(bar, function() ScheduleRefresh(true) end)
+  if P.ObserveKeyCooldownAttempts then
+    P.ObserveKeyCooldownAttempts(function(spellID) NotifyBlockedSpell(spellID, true) end)
+  end
   ScheduleRefresh(true)
 end

@@ -117,6 +117,13 @@ P.Supports.KeyCooldowns = cooldownCategory and cooldownCategory.Essential ~= nil
   and C_Spell.GetSpellCharges and C_Spell.GetSpellChargeDuration and EventRegistry
   and GetInventoryItemID and GetInventoryItemTexture and GetInventoryItemCooldown
   and C_Item and C_Item.GetItemNameByID and true or false
+local cooldownProviderMixin = CooldownViewerSettingsDataProviderMixin
+local cooldownItemMixin = CooldownViewerSettingsItemMixin
+P.Supports.KeyCooldownEditing = P.Supports.KeyCooldowns and cooldownCategory.HiddenActive ~= nil
+  and Enum.CooldownLayoutStatus and Enum.CooldownLayoutStatus.Success ~= nil
+  and cooldownProviderMixin and cooldownProviderMixin.SetCooldownToCategory and cooldownProviderMixin.GetCooldownDefaults
+  and cooldownItemMixin and cooldownItemMixin.CanCategoryBeTargetForSourceCategory
+  and CooldownViewerSettings.GetLayoutManager and CooldownViewerSettings.SaveCurrentLayout and true or false
 P.Supports.CooldownVoice = C_VoiceChat and C_VoiceChat.GetTtsVoices
   and C_VoiceChat.SpeakText and true or false
 local GetDialogCVar = C_CVar and C_CVar.GetCVarBool or GetCVarBool
@@ -134,6 +141,40 @@ P.KeyCooldownEvents = {
   update = { "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_CHARGES", "SPELL_UPDATE_USABLE",
     "BAG_UPDATE_COOLDOWN", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" },
 }
+P.KeyCooldownFailureEvents = { "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_FAILED_QUIET" }
+
+function P.FailedKeyCooldownSpell(unit, _, spellID)
+  if plain(unit) ~= "player" then return nil end
+  spellID = plain(spellID)
+  if type(spellID) == "number" then return spellID end
+end
+
+function P.ObserveKeyCooldownAttempts(callback)
+  if type(hooksecurefunc) ~= "function" then return end
+  local function Notify(spellID)
+    spellID = plain(spellID)
+    if type(spellID) == "number" and spellID > 0 then callback(spellID) end
+  end
+  if type(UseAction) == "function" and type(GetActionInfo) == "function" then
+    hooksecurefunc("UseAction", function(slot)
+      slot = plain(slot)
+      if type(slot) ~= "number" then return end
+      local actionType, spellID = GetActionInfo(slot)
+      if plain(actionType) == "spell" then Notify(spellID) end
+    end)
+  end
+  if type(CastSpellByID) == "function" then
+    hooksecurefunc("CastSpellByID", Notify)
+  end
+  if type(CastSpellByName) == "function" then
+    hooksecurefunc("CastSpellByName", function(name)
+      name = plain(name)
+      if type(name) ~= "string" then return end
+      local info = plain(C_Spell.GetSpellInfo(name))
+      if info then Notify(info.spellID) end
+    end)
+  end
+end
 
 local characterKey
 function P.CharacterKey()
@@ -145,43 +186,104 @@ function P.ObserveKeyCooldownLayout(owner, callback)
   EventRegistry:RegisterCallback("CooldownViewerSettings.OnDataChanged", callback, owner)
 end
 
-function P.ReadKeyCooldownLayout()
+local function GetCooldownProvider()
   local settings = CooldownViewerSettings
   local provider = settings and settings.GetDataProvider and settings:GetDataProvider()
-  if not provider or not provider.GetOrderedCooldownIDs or not provider.GetCooldownInfoForID then
-    return nil
+  if provider and provider.GetOrderedCooldownIDs and provider.GetCooldownInfoForID then return provider end
+end
+
+local function ReadCooldownEntry(id, info)
+  local slot = plain(info.equipSlot)
+  local baseSpellID = plain(info.spellID)
+  local chargeSpellID = plain(info.overrideSpellID) or baseSpellID
+  local spellID = plain(info.overrideTooltipSpellID) or chargeSpellID
+  local itemID, name, texture
+  if slot then
+    itemID = plain(GetInventoryItemID("player", slot))
+    texture = plain(GetInventoryItemTexture("player", slot))
+    name = itemID and plain(C_Item.GetItemNameByID(itemID))
+  elseif spellID then
+    local spell = plain(C_Spell.GetSpellInfo(spellID))
+    if not spell and chargeSpellID then spell = plain(C_Spell.GetSpellInfo(chargeSpellID)) end
+    if not spell and baseSpellID then spell = plain(C_Spell.GetSpellInfo(baseSpellID)) end
+    name = spell and plain(spell.name)
+    texture = spell and plain(spell.iconID)
   end
+  if texture then
+    return {
+      id = id, spellID = spellID, chargeSpellID = chargeSpellID, baseSpellID = baseSpellID,
+      charges = plain(info.charges), slot = slot, itemID = itemID, name = name, texture = texture,
+    }
+  end
+end
+
+local function TargetCooldownCategory(provider, id, group)
+  local defaults = plain(provider:GetCooldownDefaults(id))
+  local source = defaults and plain(defaults.category)
+  local target = ({ cooldownCategory.Essential, cooldownCategory.Utility, source, cooldownCategory.HiddenActive })[group]
+  if group == 3 and cooldownGroups[source] ~= 3 then return nil end
+  if target and cooldownItemMixin:CanCategoryBeTargetForSourceCategory(target, source) then return target end
+end
+
+local function ReadCooldownLayout(includeHidden)
+  local provider = GetCooldownProvider()
+  if not provider then return nil end
   local layout = { {}, {}, {} }
+  if includeHidden then layout[4] = {} end
   for _, id in ipairs(provider:GetOrderedCooldownIDs() or {}) do
     local info = plain(provider:GetCooldownInfoForID(id))
-    local group = info and cooldownGroups[plain(info.category)]
+    local category = info and plain(info.category)
+    local group = cooldownGroups[category]
+    if includeHidden and category == cooldownCategory.HiddenActive then group = 4 end
     if group and plain(info.isKnown) and not (CDM_HIDE_INVISIBLE_ITEMS and plain(info.isInvisible)) then
-      local slot = plain(info.equipSlot)
-      local baseSpellID = plain(info.spellID)
-      local chargeSpellID = plain(info.overrideSpellID) or baseSpellID
-      local spellID = plain(info.overrideTooltipSpellID) or chargeSpellID
-      local itemID, name, texture
-      if slot then
-        itemID = plain(GetInventoryItemID("player", slot))
-        texture = plain(GetInventoryItemTexture("player", slot))
-        name = itemID and plain(C_Item.GetItemNameByID(itemID))
-      elseif spellID then
-        local spell = plain(C_Spell.GetSpellInfo(spellID))
-        if not spell and chargeSpellID then spell = plain(C_Spell.GetSpellInfo(chargeSpellID)) end
-        if not spell and baseSpellID then spell = plain(C_Spell.GetSpellInfo(baseSpellID)) end
-        name = spell and plain(spell.name)
-        texture = spell and plain(spell.iconID)
-      end
-      if texture then
+      local entry = ReadCooldownEntry(id, info)
+      if entry then
+        if includeHidden then
+          entry.group, entry.targets = group, {}
+          for destination = 1, 4 do
+            entry.targets[destination] = TargetCooldownCategory(provider, id, destination) ~= nil
+          end
+        end
         local entries = layout[group]
-        entries[#entries + 1] = {
-          id = id, spellID = spellID, chargeSpellID = chargeSpellID, baseSpellID = baseSpellID,
-          charges = plain(info.charges), slot = slot, itemID = itemID, name = name, texture = texture,
-        }
+        entries[#entries + 1] = entry
       end
     end
   end
   return layout
+end
+
+function P.ReadKeyCooldownLayout()
+  return ReadCooldownLayout(false)
+end
+
+function P.ReadKeyCooldownCandidates()
+  return ReadCooldownLayout(true)
+end
+
+function P.CanEditKeyCooldownLayout()
+  return P.Supports.KeyCooldownEditing and not InCombatLockdown() and GetCooldownProvider() ~= nil
+    and CooldownViewerSettings:GetLayoutManager() ~= nil
+end
+
+function P.SetKeyCooldownGroup(id, group)
+  if not P.CanEditKeyCooldownLayout() then return false, "请在脱战后编辑冷却组" end
+  local provider = GetCooldownProvider()
+  local info = plain(provider:GetCooldownInfoForID(id))
+  local current = info and plain(info.category)
+  if not info or not plain(info.isKnown) or (not cooldownGroups[current] and current ~= cooldownCategory.HiddenActive) then
+    return false, "该冷却项目已不可用，请重新选择"
+  end
+  local target = TargetCooldownCategory(provider, id, group)
+  if not target then return false, "该项目不能移至此分组" end
+  if current == target then return true end
+  local status = plain(provider:SetCooldownToCategory(id, target))
+  if status ~= Enum.CooldownLayoutStatus.Success then
+    return false, "原生冷却布局拒绝了此次修改"
+  end
+  local manager = CooldownViewerSettings:GetLayoutManager()
+  if not manager:HasPendingChanges() then manager:SetHasPendingChanges(true, true) end
+  CooldownViewerSettings:SaveCurrentLayout()
+  return true
 end
 
 local function IsSecret(value)
@@ -189,12 +291,12 @@ local function IsSecret(value)
 end
 
 local function ClearKeyCooldown(widget)
-  widget:Clear()
+  if widget then widget:Clear() end
   return false, 0
 end
 
 local function UnknownKeyCooldown(widget)
-  widget:Clear()
+  if widget then widget:Clear() end
   return nil, nil
 end
 
@@ -245,7 +347,7 @@ local function ReadDuration(duration)
 end
 
 local function ShowRawCooldown(widget, start, duration, rate, seconds)
-  widget:SetCooldown(start, duration, rate or 1)
+  if widget then widget:SetCooldown(start, duration, rate or 1) end
   return true, seconds
 end
 
@@ -265,7 +367,7 @@ local function ReadSpellCooldown(widget, spellID)
 
   -- The ignore-GCD duration is more specific than the regular cooldown flags.
   if active == true then
-    widget:SetCooldownFromDurationObject(duration, true)
+    if widget then widget:SetCooldownFromDurationObject(duration, true) end
     return true, seconds or rawSeconds
   end
   if rawSeconds and rawSeconds > 0 and plain(info.isEnabled) ~= false then
@@ -276,7 +378,7 @@ local function ReadSpellCooldown(widget, spellID)
     return false, 0
   end
   if HasDuration(duration) and reportedActive == true and onGCD == false then
-    widget:SetCooldownFromDurationObject(duration, true)
+    if widget then widget:SetCooldownFromDurationObject(duration, true) end
     return true, rawSeconds
   end
   return nil, nil
@@ -292,7 +394,7 @@ local function ReadChargeCooldown(widget, spellID, charges)
   local duration = C_Spell.GetSpellChargeDuration(spellID)
   local active, seconds = ReadDuration(duration)
   if active == true then
-    widget:SetCooldownFromDurationObject(duration, true)
+    if widget then widget:SetCooldownFromDurationObject(duration, true) end
     return true, seconds or rawSeconds
   end
   if rawSeconds and rawSeconds > 0 then
@@ -300,19 +402,19 @@ local function ReadChargeCooldown(widget, spellID, charges)
   end
   if active == false or rawSeconds == 0 or (charges and plain(charges.isActive) == false) then return false, 0 end
   if (available == 0 or (charges and plain(charges.isActive) == true)) and HasDuration(duration) then
-    widget:SetCooldownFromDurationObject(duration, true)
+    if widget then widget:SetCooldownFromDurationObject(duration, true) end
     return true, nil
   end
   return nil, nil
 end
 
-function P.SetKeyCooldown(widget, entry)
+local function ReadKeyCooldown(widget, entry, requireExhaustedCharges)
   if entry.slot then
     local start, duration, enabled, onGCD = GetInventoryItemCooldown("player", entry.slot)
     if plain(onGCD) or plain(enabled) == 0 then return ClearKeyCooldown(widget) end
     local remaining = RemainingTime(plain(start), plain(duration))
     if remaining and remaining > 0 then
-      widget:SetCooldown(start, duration)
+      if widget then widget:SetCooldown(start, duration) end
       return true, remaining
     end
     if remaining == nil then return UnknownKeyCooldown(widget) end
@@ -327,6 +429,10 @@ function P.SetKeyCooldown(widget, entry)
     rawCharges = C_Spell.GetSpellCharges(chargeSpellID)
   end
   local charges = plain(rawCharges)
+  if requireExhaustedCharges and (charges or entry.charges or IsSecret(rawCharges)) then
+    local available = charges and plain(charges.currentCharges)
+    if available ~= 0 then return nil, nil end
+  end
   if charges or (entry.charges and IsSecret(rawCharges)) then
     local active, seconds = ReadChargeCooldown(widget, chargeSpellID, charges)
     if active then return active, seconds end
@@ -348,6 +454,14 @@ function P.SetKeyCooldown(widget, entry)
   end
   if uncertain then return UnknownKeyCooldown(widget) end
   return ClearKeyCooldown(widget)
+end
+
+function P.SetKeyCooldown(widget, entry)
+  return ReadKeyCooldown(widget, entry)
+end
+
+function P.ReadBlockedKeyCooldown(entry)
+  return ReadKeyCooldown(nil, entry, true)
 end
 
 local function IsChineseVoice(voice)
