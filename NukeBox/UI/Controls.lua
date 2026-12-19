@@ -102,7 +102,10 @@ function ns.Controls_Init()
     AddToggle("地图", P.IsBattlefieldMapShown, P.ToggleBattlefieldMap)
     P.ObserveBattlefieldMap(ns.Controls_Refresh)
   end
-  if P.Supports.GraveyardTimer then ns.Graveyard_Init(bar) end
+  if P.Supports.GraveyardTimer then
+    ns.Graveyard_Init(bar)
+    AddSettingToggle("墓地", function() return NukeBoxDB.graveyardTimer end, ns.Graveyard_ApplySettings)
+  end
   if P.Supports.ObjectiveTimers then
     ns.ObjectiveTimers_Init(bar)
     AddSettingToggle("争夺", function() return NukeBoxDB.objectiveTimers end, ns.ObjectiveTimers_ApplyVisibility)

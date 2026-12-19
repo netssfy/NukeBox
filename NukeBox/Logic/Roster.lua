@@ -34,11 +34,13 @@ end
 function ns.Roster_SortedList(list, key, descending)
   local result, values = {}, {}
   local limited = false
+  local available = 0
   for i, rec in ipairs(list) do
     result[i] = rec
     if key ~= "class" then
       local value, unavailable = ScoreSortValue(rec, key)
       values[rec] = value
+      if value ~= nil then available = available + 1 end
       limited = limited or unavailable
     end
   end
@@ -63,7 +65,7 @@ function ns.Roster_SortedList(list, key, descending)
     if a.name ~= b.name then return a.name < b.name end
     return a.key < b.key
   end)
-  return result, limited
+  return result, limited, available
 end
 
 -- Returns true when the enemy list (membership or order) changed.

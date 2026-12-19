@@ -1,7 +1,7 @@
 local addonName, ns = ...
 
 local Settings = Settings
-local category
+local category, chatTestCategory
 local pages = {}
 
 local function Label(parent, template, text, x, y)
@@ -434,11 +434,32 @@ local function CreateKeyCooldownsPage()
 end
 
 local function CreateOtherPage()
-  local page = Page("NukeBox · 其他", "在此设置战场排队入场提示。")
-  local function QueueDB() return NukeBoxDB.queueTimer end
-  Check(page, "显示战场排队倒计时", QueueDB, "enabled", ns.QueueTimer_ApplySettings)
-  Check(page, "锁定排队倒计时位置（解锁后拖动）", QueueDB, "locked", ns.QueueTimer_ApplySettings)
+  local page = Page("NukeBox · 其他", "在此设置战场排队和墓地复活倒计时。")
+  if ns.Platform.Supports.QueueInviteTimer then
+    local function QueueDB() return NukeBoxDB.queueTimer end
+    Check(page, "显示战场排队倒计时", QueueDB, "enabled", ns.QueueTimer_ApplySettings)
+    Check(page, "锁定排队倒计时位置（解锁后拖动）", QueueDB, "locked", ns.QueueTimer_ApplySettings)
+  end
+  if ns.Platform.Supports.GraveyardTimer then
+    local function GraveyardDB() return NukeBoxDB.graveyardTimer end
+    Check(page, "显示墓地复活倒计时", GraveyardDB, "enabled", ns.Graveyard_ApplySettings)
+    Check(page, "锁定墓地倒计时位置（解锁后拖动）", GraveyardDB, "locked", ns.Graveyard_ApplySettings)
+  end
   Settings.RegisterCanvasLayoutSubcategory(category, page, "其他")
+end
+
+local function CreateChatTestPage()
+  local page = Page("NukeBox · 聊天测试", "每次点击发送一条带编号的测试信息；预填按钮需手动回车。", true)
+  ns.ChatTest_Create(page)
+  chatTestCategory = Settings.RegisterCanvasLayoutSubcategory(category, page.optionsRoot, "聊天测试")
+end
+
+function ns.Options_OpenChatTest()
+  if chatTestCategory then
+    Settings.OpenToCategory(chatTestCategory:GetID())
+  else
+    ns.Print("当前客户端没有聊天测试接口。")
+  end
 end
 
 local function AddBattlegroundPages()
@@ -496,7 +517,8 @@ function ns.Options_Init()
   Color(page, "友方边框颜色", "allyColor", Markers, markers)
   Settings.RegisterCanvasLayoutSubcategory(category, page, "职业标记")
   if ns.Platform.Supports.KeyCooldowns then CreateKeyCooldownsPage() end
-  if ns.Platform.Supports.QueueInviteTimer then CreateOtherPage() end
+  if ns.Platform.Supports.QueueInviteTimer or ns.Platform.Supports.GraveyardTimer then CreateOtherPage() end
+  if ns.Platform.Supports.ChatTest then CreateChatTestPage() end
 end
 
 function ns.Options_Open()

@@ -183,6 +183,9 @@ local function ShowSortTooltip(button, panel, key, caption)
     elseif panel.sortLimited then
       GameTooltip:AddLine("部分数值暂时不可读，按本场最近可读数值排序。", 0.8, 0.8, 0.8, true)
     end
+    if key ~= "class" and not panel.sortPending then
+      GameTooltip:AddLine(string.format("可用于排序：%d/%d 人（含历史值）", panel.sortAvailable or 0, #panel.sourceList), 0.8, 0.8, 0.8)
+    end
   end
   GameTooltip:Show()
 end
@@ -198,6 +201,12 @@ local function SelectSort(panel, key)
   end
   if InCombatLockdown() then ns.Print("战斗中，排序脱战后生效") end
   ns.Panel_SetList(panel, panel.sourceList)
+  if key ~= "class" and not ns.testMode and ns.Platform.IsInBattleground() then
+    if not InCombatLockdown() and #panel.sourceList > 0 and panel.sortAvailable == 0 then
+      ns.Print("当前没有可读的排序数值，已请求更新计分板。")
+    end
+    ns.Platform.RequestScores()
+  end
 end
 
 local function SortHeader(panel, key, caption, rightEdge, width, r, g, b, second)
@@ -375,8 +384,8 @@ function ns.Panel_SetList(panel, list)
     ns.pendingLayout = true
     return
   end
-  local sorted, limited = ns.Roster_SortedList(list, panel.db.sortKey or "class", panel.db.sortDescending)
-  panel.sortLimited, panel.sortPending = limited, false
+  local sorted, limited, available = ns.Roster_SortedList(list, panel.db.sortKey or "class", panel.db.sortDescending)
+  panel.sortLimited, panel.sortPending, panel.sortAvailable = limited, false, available
   ApplyList(panel, sorted)
 end
 
@@ -389,9 +398,9 @@ function ns.Panel_RefreshSort(panel)
     ns.pendingLayout = true
     return
   end
-  local sorted, limited = ns.Roster_SortedList(panel.sourceList, key, panel.db.sortDescending)
+  local sorted, limited, available = ns.Roster_SortedList(panel.sourceList, key, panel.db.sortDescending)
   local stateChanged = panel.sortLimited ~= limited or panel.sortPending
-  panel.sortLimited, panel.sortPending = limited, false
+  panel.sortLimited, panel.sortPending, panel.sortAvailable = limited, false, available
   if #sorted == #panel.list then
     local changed = false
     for i, rec in ipairs(sorted) do

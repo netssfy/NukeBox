@@ -18,12 +18,18 @@ local addonName, ns = ...
 --   GraveyardRangeEvents       { enter = event, leave = event }
 --   CanShowGraveyardTimer()    plain bool; player is a ghost in an unfinished BG
 --   GraveyardSeconds()         plain positive number or nil
---   NearbyGraveyard()           plain graveyard ID and localized name, or nil
---   GraveyardLabel(id)          plain localized name for a graveyard on the current map or nil
+--   ReadGraveyards()            map of key to plain { id, name, mapID, x, y }; native ID or coordinate key
+--   MatchGraveyard(list, point) nearest record within tolerance, or nil; second return true if ambiguous
+--   NearbyGraveyard(list)       plain nearby record or coordinate-based observation, or nil
 --   GraveyardMatchElapsed()     plain elapsed match seconds or nil
 --   Supports.GraveyardSync     addon messaging APIs available (may be locked during a match)
 --   ObserveGraveyardSync(fn)    register a receiver (id, elapsed, seconds)
 --   SendGraveyardSample(id, elapsed, seconds)  plain success bool; never sends under lockdown
+--   Supports.ChatTest          client offers group chat testing methods
+--   GetChatTestMethods()      ordered { key, label, available } method descriptors
+--   GetChatTestContext()      plain description of group and restriction state
+--   SendChatTest(method, channel, text) plain status, detail; channels party/raid/instance
+--   ObserveChatTest(callback) receives plain echo message/channel or blocked/forbidden notice
 --   Supports.QueueInviteTimer  native queue invitation expiration is available
 --   QueueInviteEvent          event for queue status changes
 --   ReadQueueInvites()        plain { slot, name, seconds } array, hasPending boolean

@@ -14,7 +14,8 @@ local DEFAULTS = {
   compactAt = 16,
   controls = { collapsed = false },
   objectiveTimers = { enabled = true },
-  queueTimer = { enabled = true, locked = true },
+  queueTimer = { enabled = true, locked = false },
+  graveyardTimer = { enabled = true, locked = false },
   battlegrounds = {
     warsong = { enemies = true, allies = true },
     arathi = { enemies = true, allies = true, objectives = true },
@@ -206,6 +207,7 @@ handlers.ZONE_CHANGED_NEW_AREA = handlers.PLAYER_ENTERING_WORLD
 function handlers.PLAYER_REGEN_ENABLED()
   ns.Panels_OnRegenEnabled()
   ns.NameplateCVars_OnRegenEnabled()
+  if active and not ns.testMode then P.RequestScores() end
 end
 
 function handlers.UPDATE_BATTLEFIELD_SCORE()
@@ -291,6 +293,7 @@ f:RegisterEvent("PLAYER_TARGET_CHANGED")
 
 local HELP = {
   "/nb config — 打开配置页面",
+  "/nb chattest — 打开聊天发送测试",
   "/nb lock | unlock — 锁定 / 解锁拖动",
   "/nb scale <0.5-2> — 缩放两个面板",
   "/nb test [10|15|40] — 测试模式",
@@ -336,6 +339,7 @@ function ns.Settings_Reset()
   ns.ObjectiveTimers_ApplyPosition()
   ns.ObjectiveTimers_ApplyVisibility()
   if P.Supports.QueueInviteTimer then ns.QueueTimer_ApplySettings() end
+  if P.Supports.GraveyardTimer then ns.Graveyard_ApplySettings() end
   ns.Settings_ApplyPanels()
   ns.Settings_ApplyMarkers()
   if P.Supports.KeyCooldowns then ns.KeyCooldowns_Refresh() end
@@ -387,6 +391,8 @@ SlashCmdList.NUKEBOX = function(msg)
   arg = arg or ""
   if cmd == "config" then
     ns.Options_Open()
+  elseif cmd == "chattest" then
+    ns.Options_OpenChatTest()
   elseif cmd == "lock" or cmd == "unlock" then
     NukeBoxDB.locked = cmd == "lock"
     ns.Print(NukeBoxDB.locked and "已锁定" or "已解锁")

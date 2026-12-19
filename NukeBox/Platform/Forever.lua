@@ -599,7 +599,7 @@ local DARKSPEAR_ATTACKERS = {
 local DARKSPEAR_NODES = { [8768] = true, [8771] = true, [8772] = true, [8773] = true }
 
 P.Battlegrounds = {
-  { key = "warsong", label = "战歌峡谷", instance = 489 },
+  { key = "warsong", label = "战歌峡谷", instance = 489, map = 1460 },
   {
     key = "arathi", label = "阿拉希盆地", instance = 529,
     title = "阿拉希争夺倒计时", map = 1461, duration = 60, attackers = ARATHI_ATTACKERS,
@@ -690,57 +690,195 @@ local function MapCoordinates(position)
   end
 end
 
-local function GraveyardMap()
-  if not (C_DeathInfo and C_DeathInfo.GetGraveyardsForMap and C_Map and C_Map.GetBestMapForUnit) then return end
-  local mapID = plain(C_Map.GetBestMapForUnit("player"))
-  if type(mapID) ~= "number" or mapID <= 0 then return end
-  local graveyards = plain(C_DeathInfo.GetGraveyardsForMap(mapID))
-  if type(graveyards) == "table" then return mapID, graveyards end
+local function GraveyardMapID()
+  local battleground = P.GetBattleground()
+  if battleground and battleground.map then return battleground.map end
+  local mapID = C_Map and C_Map.GetBestMapForUnit and plain(C_Map.GetBestMapForUnit("player"))
+  if type(mapID) == "number" and mapID > 0 then return mapID end
 end
 
-function P.GraveyardLabel(id)
-  local _, graveyards = GraveyardMap()
-  for _, graveyard in ipairs(graveyards or {}) do
-    if plain(graveyard.graveyardID) == id then
+local function GraveyardRecord(mapID, id, name, x, y)
+  if type(id) ~= "number" or id <= 0 then
+    if not x then return end
+    id = format("%d:%.4f:%.4f", mapID, x, y)
+  end
+  if type(name) ~= "string" or name == "" then
+    name = x and format("墓地 (%.1f, %.1f)", x * 100, y * 100) or format("墓地 #%d", id)
+  end
+  return { id = id, name = name, mapID = mapID, x = x, y = y }
+end
+
+function P.ReadGraveyards()
+  local records = {}
+  local mapID = GraveyardMapID()
+  if not mapID or not (C_DeathInfo and C_DeathInfo.GetGraveyardsForMap) then return records end
+  local graveyards = plain(C_DeathInfo.GetGraveyardsForMap(mapID))
+  if type(graveyards) ~= "table" then return records end
+  for _, raw in ipairs(graveyards) do
+    local graveyard = plain(raw)
+    if graveyard then
+      local x, y = MapCoordinates(graveyard.position)
       local name = plain(graveyard.name)
-      if type(name) == "string" and name ~= "" then return name end
+      local poiID = plain(graveyard.areaPoiID)
+      if (type(name) ~= "string" or name == "" or not x) and type(poiID) == "number" and poiID > 0
+        and C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIInfo then
+        local poi = plain(C_AreaPoiInfo.GetAreaPOIInfo(mapID, poiID))
+        if poi then
+          if type(name) ~= "string" or name == "" then name = plain(poi.name) end
+          if not x then x, y = MapCoordinates(poi.position) end
+        end
+      end
+      local entry = GraveyardRecord(mapID, plain(graveyard.graveyardID), name, x, y)
+      if entry then records[entry.id] = entry end
     end
   end
+  return records
 end
 
-function P.NearbyGraveyard()
-  if not (C_Map and C_Map.GetPlayerMapPosition and C_Map.GetMapWorldSize) then return end
-  local mapID, graveyards = GraveyardMap()
-  if not mapID then return end
-  local x, y = MapCoordinates(C_Map.GetPlayerMapPosition(mapID, "player"))
-  if not x then return end
-  local width, height = C_Map.GetMapWorldSize(mapID)
-  width, height = plain(width), plain(height)
-  if type(width) ~= "number" or width <= 0 or type(height) ~= "number" or height <= 0 then return end
+function P.MatchGraveyard(graveyards, point)
+  if not point.x then return end
+  local width, height
+  if C_Map and C_Map.GetMapWorldSize then
+    width, height = C_Map.GetMapWorldSize(point.mapID)
+    width, height = plain(width), plain(height)
+  end
+  local radius, margin = 60, 15
+  if type(width) ~= "number" or width <= 0 or type(height) ~= "number" or height <= 0 then
+    width, height = 1, 1
+    radius, margin = 0.025, 0.005
+  end
   local nearest, secondNearest = math.huge, math.huge
-  local id, name
-  for _, graveyard in ipairs(graveyards) do
-    local gx, gy = MapCoordinates(graveyard.position)
-    if gx then
-      local dx, dy = (gx - x) * width, (gy - y) * height
+  local match
+  for _, graveyard in pairs(graveyards) do
+    if graveyard.mapID == point.mapID and graveyard.x then
+      local dx, dy = (graveyard.x - point.x) * width, (graveyard.y - point.y) * height
       local distanceSquared = dx * dx + dy * dy
       if distanceSquared < nearest then
-        secondNearest, nearest = nearest, distanceSquared
-        id, name = plain(graveyard.graveyardID), plain(graveyard.name)
+        secondNearest, nearest, match = nearest, distanceSquared, graveyard
       elseif distanceSquared < secondNearest then
         secondNearest = distanceSquared
       end
     end
   end
-  if nearest <= 60 * 60 and secondNearest > (math.sqrt(nearest) + 15) ^ 2
-    and type(id) == "number" and id > 0 and type(name) == "string" and name ~= "" then
-    return id, name
-  end
+  if nearest > radius * radius then return end
+  if secondNearest <= (math.sqrt(nearest) + margin) ^ 2 then return nil, true end
+  return match
+end
+
+function P.NearbyGraveyard(graveyards)
+  local mapID = GraveyardMapID()
+  if not mapID or not (C_Map and C_Map.GetPlayerMapPosition) then return end
+  local x, y = MapCoordinates(C_Map.GetPlayerMapPosition(mapID, "player"))
+  if not x then return end
+  local point = GraveyardRecord(mapID, nil, nil, x, y)
+  local match, ambiguous = P.MatchGraveyard(graveyards, point)
+  if match then return match end
+  if not ambiguous then return point end
 end
 
 P.GraveyardMatchElapsed = P.ObjectiveMatchElapsed
 
 local C_ChatInfo = C_ChatInfo
+local chatTestChannels = { party = "PARTY", raid = "RAID", instance = "INSTANCE_CHAT" }
+local echoChannels = {
+  CHAT_MSG_PARTY = "PARTY", CHAT_MSG_PARTY_LEADER = "PARTY",
+  CHAT_MSG_RAID = "RAID", CHAT_MSG_RAID_LEADER = "RAID",
+  CHAT_MSG_INSTANCE_CHAT = "INSTANCE_CHAT", CHAT_MSG_INSTANCE_CHAT_LEADER = "INSTANCE_CHAT",
+}
+
+local function HasNativeChatBox()
+  return ChatFrameUtil and type(ChatFrameUtil.OpenChat) == "function"
+end
+
+P.Supports.ChatTest = C_ChatInfo and type(C_ChatInfo.SendChatMessage) == "function" or false
+function P.GetChatTestMethods()
+  return {
+    { key = "api", label = "直接 C_ChatInfo", available = P.Supports.ChatTest },
+    { key = "legacy", label = "旧 SendChatMessage", available = type(SendChatMessage) == "function" },
+    { key = "deferred", label = "延迟 API 0.2 秒", available = P.Supports.ChatTest },
+    { key = "editSend", label = "原生输入框 SendText", available = HasNativeChatBox() },
+    { key = "draft", label = "原生输入框预填", available = HasNativeChatBox() },
+  }
+end
+
+local function ChatBool(value)
+  if value == true then return "是" end
+  if value == false then return "否" end
+  return "未知"
+end
+
+function P.GetChatTestContext()
+  local lockdown = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+  return "战斗：" .. ChatBool(plain(InCombatLockdown()))
+    .. "　聊天锁定：" .. ChatBool(lockdown and plain(lockdown()))
+    .. "\n普通小队：" .. ChatBool(plain(IsInGroup(LE_PARTY_CATEGORY_HOME)))
+    .. "　普通团队：" .. ChatBool(plain(IsInRaid(LE_PARTY_CATEGORY_HOME)))
+    .. "　副本队伍：" .. ChatBool(plain(IsInGroup(LE_PARTY_CATEGORY_INSTANCE)))
+end
+
+local function NativeChatTest(channel, message, send)
+  if not HasNativeChatBox() then return "unsupported", "没有原生输入框接口" end
+  local existing = ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow()
+  if existing and existing.GetText and plain(existing:GetText()) ~= "" then
+    return "busy", "原生聊天框已有内容"
+  end
+  local editBox = ChatFrameUtil.OpenChat(nil, DEFAULT_CHAT_FRAME)
+  if not editBox or not editBox.SetChatType or not editBox.UpdateHeader or not editBox.GetChatType then
+    return "unsupported", "无法读取原生输入框"
+  end
+  editBox:SetChatType(channel)
+  editBox:UpdateHeader()
+  local actual = plain(editBox:GetChatType())
+  if actual ~= channel then
+    if editBox.ClearChat then editBox:ClearChat() end
+    return "redirected", "原生频道变为 " .. tostring(actual or "未知")
+  end
+  editBox:SetText(message)
+  if not send then return "draft", "已预填，按回车发送" end
+  if not editBox.SendText then return "unsupported", "没有 SendText 方法" end
+
+  local ok, err = pcall(editBox.SendText, editBox, 1)
+  if plain(editBox:GetText()) == message and editBox.ClearChat then
+    editBox:ClearChat()
+  end
+  if not ok then return "error", tostring(plain(err) or "受限错误") end
+  return "submitted", "输入框发送调用返回"
+end
+
+function P.SendChatTest(method, channelKey, message)
+  local channel = chatTestChannels[channelKey]
+  if not channel then return "unsupported", "未知频道" end
+  local ok, status, detail
+  if method == "editSend" or method == "draft" then
+    ok, status, detail = pcall(NativeChatTest, channel, message, method == "editSend")
+  else
+    local send = method == "legacy" and SendChatMessage or C_ChatInfo and C_ChatInfo.SendChatMessage
+    if method == "legacy" and not SendChatMessage then send = nil end
+    if type(send) ~= "function" then return "unsupported", "没有发送接口" end
+    ok, status = pcall(send, message, channel)
+    if ok then return "submitted", "发送调用返回" end
+  end
+  if not ok then return "error", tostring(plain(status) or "受限错误") end
+  return status, detail
+end
+
+function P.ObserveChatTest(callback)
+  local frame = CreateFrame("Frame")
+  for event in pairs(echoChannels) do frame:RegisterEvent(event) end
+  frame:RegisterEvent("ADDON_ACTION_BLOCKED")
+  frame:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+  frame:SetScript("OnEvent", function(_, event, first, second)
+    if echoChannels[event] then
+      local message = plain(first)
+      if type(message) == "string" and message:match("^NukeBox%-ChatTest ") then
+        callback("echo", message, echoChannels[event])
+      end
+    elseif plain(first) == addonName then
+      callback("blocked", event, plain(second))
+    end
+  end)
+end
+
 local GRAVEYARD_PREFIX = "NukeBoxGY1"
 P.Supports.GraveyardSync = C_ChatInfo ~= nil
   and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function"

@@ -28,6 +28,8 @@
 | 0007 | [战场资源点争夺倒计时](0007-alterac-objective-timers.md) | `NukeBox/` | Implemented |
 | 0008 | [战场入场邀请倒计时](0008-bg-queue-timer.md) | `NukeBox/` | Implemented |
 
+| 0009 | [团队聊天发送测试](0009-chat-send-test.md) | `NukeBox/` | Implemented |
+
 ## 平台文档
 
 | 客户端 | 文档 | Interface | 状态 |
