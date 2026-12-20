@@ -2,6 +2,7 @@ local addonName, ns = ...
 
 local P = ns.Platform
 local ROW_HEIGHT = 18
+local MIN_RESOURCE_WIDTH = 220
 local MATCH_TIME_TOLERANCE = 3
 local frame, defaultAnchor
 local GROUP_LABELS = {
@@ -136,6 +137,8 @@ function ns.ObjectiveTimers_Init(anchor)
   end)
   local heading = handle:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   heading:SetPoint("TOPLEFT", 8, -5)
+  local measure = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  measure:Hide()
   frame:Hide()
   local announce = ns.BGAnnounce_Create(frame)
 
@@ -158,8 +161,20 @@ function ns.ObjectiveTimers_Init(anchor)
       row.name:SetTextColor(1, 0.82, 0)
     end
     row.time:SetText(time)
-    row.name:SetPoint("RIGHT", time == "" and row.announce or row.time, "LEFT", -5, 0)
-    row.announce:SetShown(entry ~= nil or message ~= nil)
+    local hasButton = entry ~= nil or message ~= nil
+    row.announce:SetShown(hasButton)
+    row.name:ClearAllPoints()
+    row.name:SetPoint("LEFT")
+    if time ~= "" then
+      row.name:SetPoint("RIGHT", row.time, "LEFT", -5, 0)
+    elseif hasButton then
+      row.name:SetPoint("RIGHT", row.announce, "LEFT", -5, 0)
+    else
+      row.name:SetPoint("RIGHT", row, "RIGHT", -5, 0)
+    end
+    measure:SetText(name)
+    row.requiredWidth = math.ceil(measure:GetStringWidth()) + 21
+      + (hasButton and 55 or 0) + (time ~= "" and 57 or 0)
     message = message or (entry and entry.deadline and entry.name .. " " .. time or nil)
     announce:Set(row.announce, message)
     announce:Set(row.shortcut, message, true)
@@ -231,7 +246,7 @@ function ns.ObjectiveTimers_Init(anchor)
     table.sort(active, ByDeadline)
     local count, lastGroup = 0, nil
     local resourceMap = battleground.key == "arathi" or battleground.key == "darkspear"
-    frame:SetWidth(resourceMap and 420 or 248)
+
     if resourceMap then
       for _, item in ipairs(strategy(battleground, snapshot and state or {}, now)) do
         count = count + 1
@@ -261,6 +276,13 @@ function ns.ObjectiveTimers_Init(anchor)
       end
     end
     for index = count + 1, #rows do rows[index]:Hide() end
+    local width = 248
+    if resourceMap then
+      width = math.max(MIN_RESOURCE_WIDTH, math.ceil(heading:GetStringWidth()) + 16)
+      for index = 1, count do width = math.max(width, rows[index].requiredWidth) end
+      width = math.ceil(width / 8) * 8
+    end
+    if frame:GetWidth() ~= width then frame:SetWidth(width) end
     frame:SetHeight(28 + count * ROW_HEIGHT)
     frame.hasActiveObjectives = count > 0
     ns.ObjectiveTimers_ApplyVisibility()
