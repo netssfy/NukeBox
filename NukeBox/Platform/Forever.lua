@@ -671,6 +671,17 @@ local function ObjectiveState(battleground, id, texture, atlas)
   end
 end
 
+local function MapCoordinates(position)
+  position = plain(position)
+  if not position then return end
+  local x, y = position:GetXY()
+  x, y = plain(x), plain(y)
+  if type(x) == "number" and type(y) == "number"
+    and x >= 0 and x <= 1 and y >= 0 and y <= 1 and (x ~= 0 or y ~= 0) then
+    return x, y
+  end
+end
+
 function P.ReadBattlegroundObjectives(battleground)
   local ids = plain(C_AreaPoiInfo.GetAreaPOIForMap(battleground.map))
   if type(ids) ~= "table" or #ids == 0 then return nil end
@@ -688,7 +699,10 @@ function P.ReadBattlegroundObjectives(battleground)
         if type(seconds) ~= "number" or seconds <= 0 then seconds = nil end
         local previous = objectives[name]
         if not previous or not contested or (previous.contested and seconds) then
-          objectives[name] = { contested = contested, attacker = attacker, seconds = seconds, group = group, owner = owner }
+          local x, y = MapCoordinates(poi.position)
+          objectives[name] = {
+            contested = contested, attacker = attacker, seconds = seconds, group = group, owner = owner, x = x, y = y,
+          }
         end
       end
     end
@@ -737,17 +751,6 @@ end
 function P.GraveyardSeconds()
   local seconds = plain(GetAreaSpiritHealerTime())
   if type(seconds) == "number" and seconds > 0 then return seconds end
-end
-
-local function MapCoordinates(position)
-  position = plain(position)
-  if not position then return end
-  local x, y = position:GetXY()
-  x, y = plain(x), plain(y)
-  if type(x) == "number" and type(y) == "number"
-    and x >= 0 and x <= 1 and y >= 0 and y <= 1 and (x ~= 0 or y ~= 0) then
-    return x, y
-  end
 end
 
 local function GraveyardMapID()
@@ -946,6 +949,84 @@ function P.NearbyGraveyard(graveyards, release)
   if zoneAmbiguous or ambiguous then return nil, "墓地候选不唯一" end
   if not point then return nil, "坐标不可读且区域名称未匹配" end
   return point, source .. "：无匹配墓地，使用坐标"
+end
+
+function P.PredictGraveyard(graveyards, release)
+  if release then
+    local match = P.MatchGraveyard(graveyards, release)
+    if match then return match end
+  end
+
+  local battleground = P.GetBattleground()
+  local side = P.ResourcePlayerSide()
+  if not battleground or not side then return end
+  local catalog = CatalogGraveyards(battleground.map)
+  local function Resolve(id)
+    local entry = catalog[id]
+    if entry then return graveyards[id] or P.MatchGraveyard(graveyards, entry) end
+  end
+  local baseID = battleground.key .. (side == 1 and ":alliance" or ":horde")
+  if battleground.key == "warsong" then return Resolve(baseID) end
+  if battleground.key ~= "arathi" or not P.Supports.ObjectiveTimers then return end
+
+  local objectives = P.ReadBattlegroundObjectives(battleground)
+  if not objectives then return end
+  local zone = GraveyardFromZones(catalog)
+  local point = release or P.GraveyardPlayerPosition()
+  local byID, owned = {}, {}
+  for name, objective in pairs(objectives) do
+    for id, entry in pairs(catalog) do
+      if GraveyardNameMatches(entry, name) then
+        byID[id] = objective
+        break
+      end
+    end
+  end
+  local known = 0
+  for id, objective in pairs(byID) do
+    if id ~= "arathi:alliance" and id ~= "arathi:horde" then
+      if objective.contested or objective.owner ~= nil then known = known + 1 end
+      if not objective.contested and objective.owner == side then
+        local entry = Resolve(id)
+        if not entry then return end
+        if not point and zone and zone.id == id then return entry end
+        owned[#owned + 1] = { entry = entry, x = entry.x or objective.x, y = entry.y or objective.y }
+      end
+    end
+  end
+  if known ~= 5 then return end
+  if #owned == 0 then return Resolve(baseID) end
+  if #owned == 1 then return owned[1].entry end
+
+  if not point and zone then
+    local objective = byID[zone.id]
+    point = Resolve(zone.id)
+    if not (point and point.x) then point = objective end
+  end
+  if not (point and point.x and point.y) then return end
+
+  local width, height
+  if C_Map and C_Map.GetMapWorldSize then
+    width, height = C_Map.GetMapWorldSize(battleground.map)
+    width, height = plain(width), plain(height)
+  end
+  local margin = 15
+  if type(width) ~= "number" or width <= 0 or type(height) ~= "number" or height <= 0 then
+    width, height, margin = 1, 1, 0.005
+  end
+  local nearest, secondNearest = math.huge, math.huge
+  local match
+  for _, candidate in ipairs(owned) do
+    if not (candidate.x and candidate.y) then return end
+    local dx, dy = (candidate.x - point.x) * width, (candidate.y - point.y) * height
+    local distance = dx * dx + dy * dy
+    if distance < nearest then
+      secondNearest, nearest, match = nearest, distance, candidate.entry
+    elseif distance < secondNearest then
+      secondNearest = distance
+    end
+  end
+  if secondNearest > (math.sqrt(nearest) + margin) ^ 2 then return match end
 end
 
 P.GraveyardMatchElapsed = P.ObjectiveMatchElapsed

@@ -24,6 +24,7 @@ local addonName, ns = ...
 --   GraveyardReleasePosition() plain predicted release position while dead, or nil
 --   GraveyardZones()           plain array of current subzone/minimap names
 --   NearbyGraveyard(list, release) plain nearby record or nil, source, optional inferred boolean
+--   PredictGraveyard(list, release) plain likely respawn record or nil (estimate only)
 --   GraveyardMatchElapsed()     plain elapsed match seconds or nil
 --   Supports.GraveyardSync     addon messaging APIs available (may be locked during a match)
 --   ObserveGraveyardSync(fn)    register a receiver (id, elapsed, seconds)
@@ -42,7 +43,7 @@ local addonName, ns = ...
 --   ResourcePlayerSide()       plain 1 alliance / 2 horde or nil
 --   ObjectiveMatchElapsed()   plain elapsed seconds for the objective match, or nil
 --   ReadBattlegroundObjectives(battleground) map of localized name to objective, or nil
---                              fields: contested, optional attacker, seconds and group; all plain
+--                              fields: contested, optional attacker, seconds, group, owner, x and y; all plain
 --   IsBattlefieldMapShown()    plain bool
 --   ToggleBattlefieldMap()     use the client's native map toggle
 --   ObserveBattlefieldMap(fn)  invoke fn when the native map opens or closes

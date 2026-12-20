@@ -76,6 +76,10 @@ function ns.Graveyard_Init(anchor)
     row:SetHeight(rowHeight)
     row:SetPoint("TOPLEFT", 8, -5 - (index - 1) * rowHeight)
     row:SetPoint("RIGHT", frame, "RIGHT", -8, 0)
+    row.highlight = row:CreateTexture(nil, "BACKGROUND")
+    row.highlight:SetAllPoints()
+    row.highlight:SetColorTexture(0.10, 0.64, 0.30, 0.30)
+    row.highlight:Hide()
     row.label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     row.label:SetPoint("LEFT")
     row.label:SetJustifyH("LEFT")
@@ -110,6 +114,7 @@ function ns.Graveyard_Init(anchor)
       local row = displayRows[index] or CreateRow(index)
       displayRows[index] = row
       row.label:SetText(data.text)
+      row.highlight:SetShown(not not data.highlight)
       row.button:SetShown(not placeholder)
       row.graveyardID = data.id
       row.calibrate:SetShown(not not data.canCalibrate)
@@ -205,6 +210,14 @@ function ns.Graveyard_Init(anchor)
       end
     end
 
+    local highlightedID, highlightLabel
+    if currentID and currentID ~= 0 then
+      highlightedID, highlightLabel = currentID, "当前"
+    elseif not P.CanShowGraveyardTimer() or not outOfRange then
+      local prediction = P.PredictGraveyard(graveyards, releasePoint)
+      if prediction then highlightedID, highlightLabel = prediction.id, "预计" end
+    end
+
     local rows = {}
     for id, graveyard in pairs(graveyards) do
       local timer = timers[id]
@@ -220,8 +233,10 @@ function ns.Graveyard_Init(anchor)
       else
         text = string.format("|cffaaaaaa%s · 未知|r", graveyard.name)
       end
+      local highlight = id == highlightedID
+      if highlight then text = "|cff58ef89▶ " .. highlightLabel .. "|r " .. text end
       rows[#rows + 1] = {
-        name = graveyard.name, id = id, text = text, message = message,
+        name = graveyard.name, id = id, text = text, message = message, highlight = highlight,
         canCalibrate = id ~= 0 and timers[0] ~= nil,
       }
     end
