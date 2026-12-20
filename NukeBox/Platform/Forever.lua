@@ -633,7 +633,7 @@ function P.ObjectiveMatchElapsed()
   if type(elapsed) == "number" and elapsed > 0 then return elapsed / 1000 end
 end
 
-local function ObjectiveState(battleground, id, texture)
+local function ObjectiveState(battleground, id, texture, atlas)
   local map = battleground.map
   if map == 1459 then
     if ALTERAC_SETTLED[texture] then return false end
@@ -641,7 +641,18 @@ local function ObjectiveState(battleground, id, texture)
   elseif type(texture) == "number" and (DARKSPEAR_NODES[id] and map == 2524
     or map == 1461 and texture >= 16 and texture <= 40) then
     local attacker = battleground.attackers[texture]
-    return attacker ~= nil, attacker
+    local owner
+    if not attacker then
+      if type(atlas) == "string" then
+        atlas = atlas:lower()
+        if atlas:find("alliance", 1, true) then owner = 1 elseif atlas:find("horde", 1, true) then owner = 2 elseif atlas:find("neutral", 1, true) then owner = 0 end
+      end
+      if map == 1461 and owner == nil then
+        local offset = (texture - 16) % 5
+        owner = ({ [0] = 0, [2] = 1, [4] = 2 })[offset]
+      end
+    end
+    return attacker ~= nil, attacker, nil, owner
   end
 end
 
@@ -656,18 +667,52 @@ function P.ReadBattlegroundObjectives(battleground)
     local name = poi and plain(poi.name)
     if type(name) == "string" and name ~= "" then
       local texture = plain(poi.textureIndex)
-      local contested, attacker, group = ObjectiveState(battleground, id, texture)
+      local contested, attacker, group, owner = ObjectiveState(battleground, id, texture, plain(poi.atlasName))
       if contested ~= nil then
         local seconds = contested and plain(C_AreaPoiInfo.GetAreaPOISecondsLeft(id))
         if type(seconds) ~= "number" or seconds <= 0 then seconds = nil end
         local previous = objectives[name]
         if not previous or not contested or (previous.contested and seconds) then
-          objectives[name] = { contested = contested, attacker = attacker, seconds = seconds, group = group }
+          objectives[name] = { contested = contested, attacker = attacker, seconds = seconds, group = group, owner = owner }
         end
       end
     end
   end
   if next(objectives) then return objectives end
+end
+
+function P.ReadResourceScores(battleground)
+  local widgets = C_UIWidgetManager
+  if not widgets then return end
+  local a, h, maximum
+  if battleground.key == "arathi" and widgets.GetIconAndTextWidgetVisualizationInfo then
+    local function Read(id)
+      local info = plain(widgets.GetIconAndTextWidgetVisualizationInfo(id))
+      local text = info and plain(info.text)
+      if type(text) ~= "string" then return end
+      local value, cap = text:match("(%d+)%s*/%s*(%d+)")
+      return tonumber(value), tonumber(cap)
+    end
+    local otherMax
+    a, maximum = Read(1893)
+    h, otherMax = Read(1894)
+    if maximum ~= otherMax then return end
+  elseif battleground.key == "darkspear" and widgets.GetDoubleStatusBarWidgetVisualizationInfo then
+    local info = plain(widgets.GetDoubleStatusBarWidgetVisualizationInfo(7467))
+    if not info then return end
+    a, h, maximum = plain(info.leftBarValue), plain(info.rightBarValue), plain(info.leftBarMax)
+    local otherMax = plain(info.rightBarMax)
+    if otherMax and otherMax ~= maximum then return end
+  end
+  if type(a) == "number" and type(h) == "number" and type(maximum) == "number"
+    and maximum > 0 and a >= 0 and h >= 0 and a <= maximum and h <= maximum then
+    return a, h, maximum
+  end
+end
+
+function P.ResourcePlayerSide()
+  local faction = plain(UnitFactionGroup("player"))
+  if faction == "Alliance" then return 1 elseif faction == "Horde" then return 2 end
 end
 
 function P.CanShowGraveyardTimer()

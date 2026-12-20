@@ -10,6 +10,7 @@ Platform/Forever.lua
 Logic/Roster.lua
 Logic/Units.lua
 Logic/NameplateCVars.lua
+Logic/BGStrategy.lua
 UI/Frames.lua
 UI/Elements.lua
 UI/Allies.lua

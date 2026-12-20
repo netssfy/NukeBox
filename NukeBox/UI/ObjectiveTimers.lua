@@ -145,8 +145,9 @@ function ns.ObjectiveTimers_Init(anchor)
   local active = {}
   local pendingRestore = NukeBoxDB.objectiveTimers.resume
   local enteredWorld = false
+  local strategy = ns.BGStrategy_Create()
 
-  local function DisplayRow(index, name, time, entry)
+  local function DisplayRow(index, name, time, entry, message)
     local row = rows[index] or CreateRow(frame, index)
     rows[index] = row
     row.entry = entry
@@ -157,8 +158,9 @@ function ns.ObjectiveTimers_Init(anchor)
       row.name:SetTextColor(1, 0.82, 0)
     end
     row.time:SetText(time)
-    row.announce:SetShown(entry ~= nil)
-    local message = entry and entry.deadline and entry.name .. " " .. time or nil
+    row.name:SetPoint("RIGHT", time == "" and row.announce or row.time, "LEFT", -5, 0)
+    row.announce:SetShown(entry ~= nil or message ~= nil)
+    message = message or (entry and entry.deadline and entry.name .. " " .. time or nil)
     announce:Set(row.announce, message)
     announce:Set(row.shortcut, message, true)
     row:Show()
@@ -169,6 +171,7 @@ function ns.ObjectiveTimers_Init(anchor)
     if battleground ~= currentBattleground then
       currentBattleground = battleground
       wipe(state)
+      strategy = ns.BGStrategy_Create()
       if battleground then heading:SetText(battleground.title) end
     end
     if not battleground then
@@ -199,7 +202,7 @@ function ns.ObjectiveTimers_Init(anchor)
       for name, objective in pairs(snapshot) do
         local previous = state[name]
         local entry = {
-          name = name, contested = objective.contested, attacker = objective.attacker, group = objective.group,
+          name = name, contested = objective.contested, attacker = objective.attacker, group = objective.group, owner = objective.owner,
         }
         if objective.seconds then
           entry.deadline = now + objective.seconds
@@ -227,14 +230,35 @@ function ns.ObjectiveTimers_Init(anchor)
     if elapsed then SaveCountdowns(battleground.key, started, elapsed, now, active) end
     table.sort(active, ByDeadline)
     local count, lastGroup = 0, nil
-    for _, entry in ipairs(active) do
-      if entry.group ~= lastGroup then
+    local resourceMap = battleground.key == "arathi" or battleground.key == "darkspear"
+    frame:SetWidth(resourceMap and 420 or 248)
+    if resourceMap then
+      for _, item in ipairs(strategy(battleground, snapshot and state or {}, now)) do
         count = count + 1
-        DisplayRow(count, GROUP_LABELS[entry.group], "")
-        lastGroup = entry.group
+        DisplayRow(count, item.text, "", nil, item.message)
       end
-      count = count + 1
-      DisplayRow(count, entry.name, entry.deadline and FormatTime(entry, now) or "—", entry)
+      local all = {}
+      for _, entry in pairs(state) do all[#all + 1] = entry end
+      table.sort(all, function(a, b) return a.name < b.name end)
+      for _, entry in ipairs(all) do
+        local side = entry.attacker or entry.owner
+        local label = ({ [0] = "中立", "联盟", "部落" })[side] or "未知"
+        if entry.contested then label = label .. "争夺" end
+        local time = entry.deadline and FormatTime(entry, now) or (entry.contested and "—" or "")
+        count = count + 1
+        local message = side ~= nil and entry.name .. " " .. label .. (time ~= "" and " " .. time or "") or nil
+        DisplayRow(count, entry.name .. " · " .. label, time, entry, message)
+      end
+    else
+      for _, entry in ipairs(active) do
+        if entry.group ~= lastGroup then
+          count = count + 1
+          DisplayRow(count, GROUP_LABELS[entry.group], "")
+          lastGroup = entry.group
+        end
+        count = count + 1
+        DisplayRow(count, entry.name, entry.deadline and FormatTime(entry, now) or "—", entry)
+      end
     end
     for index = count + 1, #rows do rows[index]:Hide() end
     frame:SetHeight(28 + count * ROW_HEIGHT)

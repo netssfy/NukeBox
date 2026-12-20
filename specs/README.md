@@ -31,6 +31,8 @@
 | 0009 | [团队聊天发送测试](0009-chat-send-test.md) | `NukeBox/` | Retired |
 | 0010 | [战场倒计时报点](0010-bg-announcements.md) | `NukeBox/` | Implemented |
 
+| 0011 | [战场局势预测与战术报点](0011-bg-strategy.md) | `NukeBox/` | Implemented |
+
 ## 平台文档
 
 | 客户端 | 文档 | Interface | 状态 |

@@ -33,6 +33,8 @@ local addonName, ns = ...
 --   Supports.ObjectiveTimers   native objective POI data is available
 --   ObjectiveUpdateEvent       map POIs changed
 --   GetObjectiveBattleground() stable descriptor with title and fallback duration, or nil
+--   ReadResourceScores(bg)     plain alliance, horde, maximum or nil
+--   ResourcePlayerSide()       plain 1 alliance / 2 horde or nil
 --   ObjectiveMatchElapsed()   plain elapsed seconds for the objective match, or nil
 --   ReadBattlegroundObjectives(battleground) map of localized name to objective, or nil
 --                              fields: contested, optional attacker, seconds and group; all plain
