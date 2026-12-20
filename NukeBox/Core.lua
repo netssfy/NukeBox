@@ -293,6 +293,7 @@ f:RegisterEvent("PLAYER_TARGET_CHANGED")
 
 local HELP = {
   "/nb config — 打开配置页面",
+  "/nb graveyard — 查看墓地计时诊断",
   "/nb lock | unlock — 锁定 / 解锁拖动",
   "/nb scale <0.5-2> — 缩放两个面板",
   "/nb test [10|15|40] — 测试模式",
@@ -390,6 +391,8 @@ SlashCmdList.NUKEBOX = function(msg)
   arg = arg or ""
   if cmd == "config" then
     ns.Options_Open()
+  elseif cmd == "graveyard" then
+    if P.Supports.GraveyardTimer then ns.Graveyard_Diagnostics() end
   elseif cmd == "lock" or cmd == "unlock" then
     NukeBoxDB.locked = cmd == "lock"
     ns.Print(NukeBoxDB.locked and "已锁定" or "已解锁")

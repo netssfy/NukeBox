@@ -18,9 +18,12 @@ local addonName, ns = ...
 --   GraveyardRangeEvents       { enter = event, leave = event }
 --   CanShowGraveyardTimer()    plain bool; player is a ghost in an unfinished BG
 --   GraveyardSeconds()         plain positive number or nil
---   ReadGraveyards()            map of key to plain { id, name, mapID, x, y }; native ID or coordinate key
+--   ReadGraveyards()            map of key to plain { id, name, mapID, x, y }; optional map ID and raw list count
 --   MatchGraveyard(list, point) nearest record within tolerance, or nil; second return true if ambiguous
---   NearbyGraveyard(list)       plain nearby record or coordinate-based observation, or nil
+--   GraveyardPlayerPosition()  plain coordinate record or nil
+--   GraveyardReleasePosition() plain predicted release position while dead, or nil
+--   GraveyardZones()           plain array of current subzone/minimap names
+--   NearbyGraveyard(list, release) plain nearby record or nil, source, optional inferred boolean
 --   GraveyardMatchElapsed()     plain elapsed match seconds or nil
 --   Supports.GraveyardSync     addon messaging APIs available (may be locked during a match)
 --   ObserveGraveyardSync(fn)    register a receiver (id, elapsed, seconds)

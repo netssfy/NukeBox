@@ -58,10 +58,18 @@ function ns.Graveyard_Init(anchor)
 
   local announce = ns.BGAnnounce_Create(frame)
   local timers, graveyards = {}, {}
-  local ticker, lastSent
+  local ticker, lastSent, releasePoint, manualID
   local outOfRange = false
   local displayRows = {}
   local rowHeight = 19
+
+  local function Calibrate(id)
+    if not P.IsInBattleground() or P.IsMatchComplete() or id == 0 or not graveyards[id] or not timers[0] then return end
+    timers[id] = timers[0]
+    timers[0], graveyards[0] = nil, nil
+    if P.CanShowGraveyardTimer() and not outOfRange then manualID = id end
+    refresh()
+  end
 
   local function CreateRow(index)
     local row = CreateFrame("Frame", nil, frame)
@@ -76,6 +84,11 @@ function ns.Graveyard_Init(anchor)
     row.button:SetPoint("RIGHT")
     row.button:SetText("发送")
     row.button:Disable()
+    row.calibrate = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    row.calibrate:SetSize(55, rowHeight)
+    row.calibrate:SetPoint("RIGHT", row.button, "LEFT", -4, 0)
+    row.calibrate:SetText("校准")
+    row.calibrate:SetScript("OnClick", function() Calibrate(row.graveyardID) end)
     row.shortcut = CreateFrame("Frame", nil, row)
     row.shortcut:SetPoint("TOPLEFT")
     row.shortcut:SetPoint("BOTTOMRIGHT", row.button, "BOTTOMLEFT", -1, 0)
@@ -98,10 +111,16 @@ function ns.Graveyard_Init(anchor)
       displayRows[index] = row
       row.label:SetText(data.text)
       row.button:SetShown(not placeholder)
+      row.graveyardID = data.id
+      row.calibrate:SetShown(not not data.canCalibrate)
+      row.shortcut:ClearAllPoints()
+      row.shortcut:SetPoint("TOPLEFT")
+      row.shortcut:SetPoint("BOTTOMRIGHT", data.canCalibrate and row.calibrate or row.button, "BOTTOMLEFT", -1, 0)
       local message = data.message
       announce:Set(row.button, message)
       announce:Set(row.shortcut, not unlocked and message or nil, true)
-      width = math.max(width, math.ceil(row.label:GetStringWidth()) + (placeholder and 20 or 80))
+      local padding = placeholder and 20 or (data.canCalibrate and 140 or 80)
+      width = math.max(width, math.ceil(row.label:GetStringWidth()) + padding)
       row:Show()
     end
     for index = #rows + 1, #displayRows do displayRows[index]:Hide() end
@@ -116,7 +135,7 @@ function ns.Graveyard_Init(anchor)
 
   local function Reset()
     if ticker then ticker:Cancel() end
-    ticker, lastSent = nil, nil
+    ticker, lastSent, releasePoint, manualID = nil, nil, nil, nil
     timers, graveyards = {}, {}
     outOfRange = false
     Render({})
@@ -124,6 +143,9 @@ function ns.Graveyard_Init(anchor)
 
   local function DiscoverGraveyards()
     local discovered = P.ReadGraveyards()
+    for id, entry in pairs(discovered) do
+      if entry.catalog and P.MatchGraveyard(graveyards, entry) then discovered[id] = nil end
+    end
     for id, entry in pairs(graveyards) do
       if type(id) == "string" and not discovered[id] then
         local match = P.MatchGraveyard(discovered, entry)
@@ -132,6 +154,7 @@ function ns.Graveyard_Init(anchor)
           if timer and (not previous or timer.sampledAt > previous.sampledAt) then
             timers[match.id] = timer
           end
+          if manualID == id then manualID = match.id end
           timers[id], graveyards[id] = nil, nil
         end
       end
@@ -146,12 +169,20 @@ function ns.Graveyard_Init(anchor)
     end
 
     DiscoverGraveyards()
+    local predicted = P.GraveyardReleasePosition()
+    if predicted then releasePoint = predicted end
     local now = GetTime()
-    local seconds, currentID
+    local seconds, currentID, inferred
     if not outOfRange and P.CanShowGraveyardTimer() then
       seconds = P.GraveyardSeconds()
       if seconds and seconds <= PERIOD then
-        local entry = P.NearbyGraveyard(graveyards)
+        local entry
+        if manualID then
+          entry, inferred = graveyards[manualID], true
+        else
+          local source
+          entry, source, inferred = P.NearbyGraveyard(graveyards, releasePoint)
+        end
         if entry then
           currentID = entry.id
           graveyards[0], timers[0] = nil, nil
@@ -161,7 +192,7 @@ function ns.Graveyard_Init(anchor)
           graveyards[0] = { id = 0, name = "墓地复活（未知）" }
         end
         timers[currentID] = { deadline = now + seconds, sampledAt = now }
-        if type(currentID) == "number" and currentID > 0 and P.Supports.GraveyardSync
+        if not inferred and type(currentID) == "number" and currentID > 0 and P.Supports.GraveyardSync
           and (not lastSent or now - lastSent >= SYNC_INTERVAL) then
           local elapsed = P.GraveyardMatchElapsed()
           if elapsed then
@@ -178,7 +209,7 @@ function ns.Graveyard_Init(anchor)
     for id, graveyard in pairs(graveyards) do
       local timer = timers[id]
       local text, message
-      if id == currentID then
+      if id == currentID and not inferred then
         text = string.format("%s · %d 秒", graveyard.name, math.ceil(seconds))
         message = string.format("%s 复活 %d 秒", graveyard.name, math.ceil(seconds))
       elseif timer then
@@ -189,7 +220,10 @@ function ns.Graveyard_Init(anchor)
       else
         text = string.format("|cffaaaaaa%s · 未知|r", graveyard.name)
       end
-      rows[#rows + 1] = { name = graveyard.name, id = id, text = text, message = message }
+      rows[#rows + 1] = {
+        name = graveyard.name, id = id, text = text, message = message,
+        canCalibrate = id ~= 0 and timers[0] ~= nil,
+      }
     end
     table.sort(rows, function(a, b)
       if a.name == b.name then return tostring(a.id) < tostring(b.id) end
@@ -200,6 +234,29 @@ function ns.Graveyard_Init(anchor)
   end
 
   refresh = Update
+
+  function ns.Graveyard_Diagnostics()
+    if not Active() then
+      ns.Print("请在战场中使用 /nb graveyard")
+      return
+    end
+    local list, mapID, count = P.ReadGraveyards()
+    local function Position(point)
+      return point and point.x and string.format("%.2f, %.2f", point.x * 100, point.y * 100) or "不可读"
+    end
+    ns.Print(string.format("地图 ID：%s，API 墓地数量：%s", tostring(mapID or "未知"), tostring(count or "不可读")))
+    for id, entry in pairs(list) do
+      ns.Print(string.format("墓地 %s · %s · %s", tostring(id), entry.name, Position(entry)))
+    end
+    ns.Print("玩家坐标：" .. Position(P.GraveyardPlayerPosition()))
+    local zones = P.GraveyardZones()
+    ns.Print("区域名称：" .. (#zones > 0 and table.concat(zones, " / ") or "不可读"))
+    ns.Print("系统预选墓地：" .. Position(P.GraveyardReleasePosition()) .. "；本次死亡缓存：" .. Position(releasePoint))
+    ns.Print("系统剩余时间：" .. tostring(P.GraveyardSeconds() or "不可读"))
+    local entry, reason = P.NearbyGraveyard(graveyards, releasePoint)
+    if manualID and graveyards[manualID] then entry, reason = graveyards[manualID], "手动校准" end
+    ns.Print("匹配结果：" .. (entry and entry.name or "未知") .. " · " .. reason)
+  end
 
   local function Receive(id, elapsed, seconds)
     if not Active() or id <= 0 or seconds <= 0 or seconds > PERIOD then return end
@@ -235,8 +292,15 @@ function ns.Graveyard_Init(anchor)
     end
     if event == range.leave then
       outOfRange = true
+      releasePoint, manualID = nil, nil
     elseif event == range.enter or event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" then
       outOfRange = false
+      if event == "PLAYER_DEAD" then
+        releasePoint, manualID = nil, nil
+        timers[0], graveyards[0] = nil, nil
+      end
+    elseif event == "PLAYER_UNGHOST" then
+      releasePoint, manualID = nil, nil
     end
     if not ticker then ticker = C_Timer.NewTicker(0.25, Update) end
     Update()

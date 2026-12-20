@@ -768,13 +768,92 @@ local function GraveyardRecord(mapID, id, name, x, y)
   return { id = id, name = name, mapID = mapID, x = x, y = y }
 end
 
+-- Known locations for clients which return no cemetery map entries.
+local GRAVEYARD_CATALOG = {
+  arathi = {
+    { "stables", "兽栏墓地", "Stables", "马厩", "馬廄", "獸欄" },
+    { "farm", "农场墓地", "Farm", "農場" },
+    { "blacksmith", "铁匠铺墓地", "Blacksmith", "鐵匠鋪", "铁匠铺", "鐵匠舖" },
+    { "lumber", "伐木场墓地", "Lumber Mill", "伐木場" },
+    { "mine", "矿洞墓地", "Gold Mine", "Mine", "金矿", "金礦", "礦洞" },
+    { "alliance", "联盟基地墓地", "Trollbane Hall", "托尔贝恩大厅", "托爾貝恩大廳" },
+    { "horde", "部落基地墓地", "Defiler's Den", "污染者之穴", "污染者巢穴", "污染者之巢" },
+  },
+  warsong = {
+    { "alliance", "联盟墓地", "Silverwing Hold", "银翼要塞", "銀翼要塞", "银翼堡垒", "銀翼堡壘" },
+    { "horde", "部落墓地", "Warsong Lumber Mill", "战歌伐木场", "戰歌伐木場" },
+  },
+  alterac = {
+    { "aid", "雷矛救援站", "Stormpike Aid Station", "雷矛救援站", "雷矛急救站" },
+    { "stormpike", "雷矛墓地", "Stormpike", "雷矛" },
+    { "stonehearth", "石炉墓地", "Stonehearth", "石爐" },
+    { "snowfall", "雪落墓地", "Snowfall", "雪落" },
+    { "iceblood", "冰血墓地", "Iceblood", "冰血" },
+    { "frostwolf", "霜狼墓地", "Frostwolf", "霜狼" },
+    { "relief", "霜狼救济所", "Frostwolf Relief Hut", "霜狼救济所", "霜狼救濟所" },
+  },
+}
+
+local function CatalogGraveyards(mapID)
+  local battleground = P.GetBattleground()
+  local records = {}
+  for _, definition in ipairs(battleground and GRAVEYARD_CATALOG[battleground.key] or {}) do
+    local id = battleground.key .. ":" .. definition[1]
+    local aliases = {}
+    for index = 3, #definition do aliases[#aliases + 1] = definition[index] end
+    records[id] = { id = id, name = definition[2], mapID = mapID, aliases = aliases, catalog = true }
+  end
+  return records
+end
+
+local function NormalizeGraveyardName(name)
+  if type(name) ~= "string" then return end
+  name = name:lower():gsub("%s+", ""):gsub("graveyard$", ""):gsub("墓地$", ""):gsub("墓園$", "")
+  if name ~= "" then return name end
+end
+
+local function GraveyardNameMatches(entry, name)
+  local normalized = NormalizeGraveyardName(name)
+  if not normalized then return false end
+  if normalized == NormalizeGraveyardName(entry.name) then return true end
+  for _, alias in ipairs(entry.aliases or {}) do
+    if normalized == NormalizeGraveyardName(alias) then return true end
+  end
+  return false
+end
+
+function P.GraveyardZones()
+  local names = {}
+  local subzone = GetSubZoneText and plain(GetSubZoneText())
+  local minimap = GetMinimapZoneText and plain(GetMinimapZoneText())
+  if type(subzone) == "string" and subzone ~= "" then names[#names + 1] = subzone end
+  if type(minimap) == "string" and minimap ~= "" and minimap ~= subzone then names[#names + 1] = minimap end
+  return names
+end
+
+local function GraveyardFromZones(graveyards)
+  local match
+  for _, name in ipairs(P.GraveyardZones()) do
+    for _, entry in pairs(graveyards) do
+      if GraveyardNameMatches(entry, name) then
+        if match and match.id ~= entry.id then return nil, true end
+        match = entry
+      end
+    end
+  end
+  return match
+end
+
 function P.ReadGraveyards()
   local records = {}
   local mapID = GraveyardMapID()
-  if not mapID or not (C_DeathInfo and C_DeathInfo.GetGraveyardsForMap) then return records end
+  if not mapID then return records, mapID end
+  if not (C_DeathInfo and C_DeathInfo.GetGraveyardsForMap) then return CatalogGraveyards(mapID), mapID end
   local graveyards = plain(C_DeathInfo.GetGraveyardsForMap(mapID))
-  if type(graveyards) ~= "table" then return records end
+  if type(graveyards) ~= "table" then return CatalogGraveyards(mapID), mapID end
+  local count = 0
   for _, raw in ipairs(graveyards) do
+    count = count + 1
     local graveyard = plain(raw)
     if graveyard then
       local x, y = MapCoordinates(graveyard.position)
@@ -792,10 +871,21 @@ function P.ReadGraveyards()
       if entry then records[entry.id] = entry end
     end
   end
-  return records
+  if not next(records) then records = CatalogGraveyards(mapID) end
+  return records, mapID, count
 end
 
 function P.MatchGraveyard(graveyards, point)
+  if point.catalog then
+    local match
+    for _, entry in pairs(graveyards) do
+      if not entry.catalog and entry.mapID == point.mapID and GraveyardNameMatches(point, entry.name) then
+        if match then return nil, true end
+        match = entry
+      end
+    end
+    if match then return match end
+  end
   if not point.x then return end
   local width, height
   if C_Map and C_Map.GetMapWorldSize then
@@ -825,15 +915,37 @@ function P.MatchGraveyard(graveyards, point)
   return match
 end
 
-function P.NearbyGraveyard(graveyards)
+function P.GraveyardPlayerPosition()
   local mapID = GraveyardMapID()
   if not mapID or not (C_Map and C_Map.GetPlayerMapPosition) then return end
   local x, y = MapCoordinates(C_Map.GetPlayerMapPosition(mapID, "player"))
-  if not x then return end
-  local point = GraveyardRecord(mapID, nil, nil, x, y)
-  local match, ambiguous = P.MatchGraveyard(graveyards, point)
-  if match then return match end
-  if not ambiguous then return point end
+  if x then return GraveyardRecord(mapID, nil, nil, x, y) end
+end
+
+function P.GraveyardReleasePosition()
+  if plain(UnitIsDeadOrGhost("player")) ~= true or plain(UnitIsGhost("player")) ~= false then return end
+  local mapID = GraveyardMapID()
+  if not mapID or not (C_DeathInfo and C_DeathInfo.GetDeathReleasePosition) then return end
+  local x, y = MapCoordinates(C_DeathInfo.GetDeathReleasePosition(mapID))
+  if x then return GraveyardRecord(mapID, nil, nil, x, y) end
+end
+
+function P.NearbyGraveyard(graveyards, release)
+  local point = P.GraveyardPlayerPosition()
+  local source = "玩家坐标"
+  if not point and release and release.mapID == GraveyardMapID() then
+    point, source = release, "死亡释放坐标"
+  end
+  local match, ambiguous
+  if point then
+    match, ambiguous = P.MatchGraveyard(graveyards, point)
+    if match then return match, source end
+  end
+  local zoneMatch, zoneAmbiguous = GraveyardFromZones(graveyards)
+  if zoneMatch then return zoneMatch, "区域名称", true end
+  if zoneAmbiguous or ambiguous then return nil, "墓地候选不唯一" end
+  if not point then return nil, "坐标不可读且区域名称未匹配" end
+  return point, source .. "：无匹配墓地，使用坐标"
 end
 
 P.GraveyardMatchElapsed = P.ObjectiveMatchElapsed
