@@ -53,6 +53,7 @@ end
 P.Supports.QueueInviteTimer = type(GetMaxBattlefieldID) == "function"
   and type(GetBattlefieldStatus) == "function" and type(GetBattlefieldPortExpiration) == "function"
 P.QueueInviteEvent = "UPDATE_BATTLEFIELD_STATUS"
+P.Supports.QueueInviteActions = type(PVPReadyDialog_Showing) == "function"
 
 function P.ReadQueueInvites()
   local invites, hasPending = {}, false
@@ -69,6 +70,20 @@ function P.ReadQueueInvites()
     end
   end
   return invites, hasPending
+end
+
+function P.OpenQueueInviteConfirmation(slot, name)
+  local status, currentName = GetBattlefieldStatus(slot)
+  if plain(status) ~= "confirm" or plain(currentName) ~= name then return end
+  local seconds = plain(GetBattlefieldPortExpiration(slot))
+  if type(seconds) ~= "number" or seconds <= 0 then return end
+  local dialog = PVPReadyDialog
+  if dialog and plain(dialog.activeIndex) == slot then
+    dialog:Show()
+    dialog:Raise()
+  else
+    print("NukeBox：请从小地图的战场队列图标处理此邀请。")
+  end
 end
 
 function P.IsBattlefieldMapShown()

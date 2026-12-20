@@ -1,7 +1,8 @@
 local addonName, ns = ...
 
 local P = ns.Platform
-local WIDTH, HEIGHT, GAP = 220, 38, 4
+local WIDTH, HEIGHT, GAP = P.Supports.QueueInviteActions and 330 or 220, 38, 4
+local ACTION_WIDTH = P.Supports.QueueInviteActions and 110 or 0
 local frame, refresh, moving
 
 local function CreateRow(parent, index)
@@ -16,29 +17,62 @@ local function CreateRow(parent, index)
 
   local name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
   name:SetPoint("TOPLEFT", 8, -5)
-  name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -70, -5)
+  name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -70 - ACTION_WIDTH, -5)
   name:SetJustifyH("LEFT")
   name:SetWordWrap(false)
   row.name = name
 
   local time = row:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  time:SetPoint("TOPRIGHT", -8, -4)
+  time:SetPoint("TOPRIGHT", -8 - ACTION_WIDTH, -4)
   row.time = time
 
   local bar = CreateFrame("StatusBar", nil, row)
-  bar:SetPoint("BOTTOMLEFT", 5, 5)
-  bar:SetPoint("BOTTOMRIGHT", -5, 5)
+  bar:SetPoint("TOPLEFT", 5, -28)
+  bar:SetPoint("TOPRIGHT", -5, -28)
   bar:SetHeight(5)
   bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
   local track = bar:CreateTexture(nil, "BACKGROUND")
   track:SetAllPoints()
   track:SetColorTexture(0.20, 0.20, 0.20, 1)
   row.bar = bar
+
+  if P.Supports.QueueInviteActions then
+    local enter = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    enter:SetSize(50, 22)
+    enter:SetPoint("TOPRIGHT", -59, -2)
+    enter:SetText("进入")
+    enter:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("在游戏确认窗口点击进入战场")
+      GameTooltip:Show()
+    end)
+    enter:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    enter:SetScript("OnClick", function()
+      P.OpenQueueInviteConfirmation(row.slot, row.inviteName)
+      refresh()
+    end)
+
+    local leave = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+    leave:SetSize(50, 22)
+    leave:SetPoint("TOPRIGHT", -5, -2)
+    leave:SetText("离开")
+    leave:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("在游戏确认窗口点击离开队列")
+      GameTooltip:Show()
+    end)
+    leave:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    leave:SetScript("OnClick", function()
+      P.OpenQueueInviteConfirmation(row.slot, row.inviteName)
+      refresh()
+    end)
+  end
   row:Hide()
   return row
 end
 
 local function UpdateRow(row, invite)
+  row.slot, row.inviteName = invite.slot, invite.name
   local seconds = math.ceil(invite.seconds)
   row.name:SetText(invite.name or "战场入场邀请")
   row.time:SetFormattedText("%d:%02d", math.floor(seconds / 60), seconds % 60)

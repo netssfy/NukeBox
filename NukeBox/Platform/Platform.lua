@@ -30,6 +30,8 @@ local addonName, ns = ...
 --   Supports.QueueInviteTimer  native queue invitation expiration is available
 --   QueueInviteEvent          event for queue status changes
 --   ReadQueueInvites()        plain { slot, name, seconds } array, hasPending boolean
+--   Supports.QueueInviteActions native invitation confirmation is available
+--   OpenQueueInviteConfirmation(slot, name) show the matching native confirmation for user input
 --   Supports.ObjectiveTimers   native objective POI data is available
 --   ObjectiveUpdateEvent       map POIs changed
 --   GetObjectiveBattleground() stable descriptor with title and fallback duration, or nil
