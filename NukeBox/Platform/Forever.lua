@@ -50,6 +50,230 @@ local function plain(v)
   return v
 end
 
+local SPELL_ALERT_OPACITY = "spellActivationOverlayOpacity"
+local SPELL_ALERT_ENABLED = "displaySpellActivationOverlays"
+P.Supports.SpellProcs = C_CVar and C_CVar.GetCVar and C_CVar.GetCVarBool
+  and Settings and Settings.GetSetting and Settings.SetValue
+  and C_CVar.GetCVar(SPELL_ALERT_OPACITY) ~= nil and C_CVar.GetCVar(SPELL_ALERT_ENABLED) ~= nil
+
+function P.GetSpellProcOpacity()
+  if not C_CVar.GetCVarBool(SPELL_ALERT_ENABLED) then return 0 end
+  local opacity = tonumber(C_CVar.GetCVar(SPELL_ALERT_OPACITY)) or 0
+  return math.floor(opacity * 100 + 0.5)
+end
+
+function P.SetSpellProcOpacity(value)
+  if not Settings.GetSetting(SPELL_ALERT_OPACITY) then return false end
+  Settings.SetValue(SPELL_ALERT_OPACITY, value / 100, true)
+  return true
+end
+
+local C_SpellBook, C_SpellActivationOverlay = C_SpellBook, C_SpellActivationOverlay
+local C_UnitAuras = C_UnitAuras
+local PROC_OVERLAY_ID = 7384 -- private container key, independent of the selected spell
+local PROC_TEXTURE = 450917 -- GenericArc 01, embedded in the client
+local NATIVE_OVERLAY_SIZE = 256 * 0.8
+
+-- Only explicitly reactive abilities use IsSpellUsable. Other entries require an
+-- activation glow or the corresponding player proc aura.
+local spellProcCatalog = {
+  WARRIOR = {
+    { id = 7384, ranks = { 11585, 11584, 7887, 7384 }, auras = { 1289681 } }, -- Overpower
+    { id = 6572, ranks = { 25288, 11601, 11600, 7379, 6574, 6572 } }, -- Revenge
+    { id = 5308, ranks = { 20662, 20661, 20660, 20658, 5308 } }, -- Execute
+    { id = 402927, ranks = { 402927 }, auras = { 32216 } }, -- Victory Rush
+  },
+  PALADIN = {
+    { id = 24275, ranks = { 24239, 24274, 24275 } }, -- Hammer of Wrath
+    { id = 879, ranks = { 10314, 10313, 10312, 5615, 5614, 879 }, demonOrUndead = true }, -- Exorcism
+    { id = 53672, auras = { 53672, 437063, 54149 } }, -- Infusion of Light
+    { id = 1311703, auras = { 1311703 } }, -- Echo of Command
+    { id = 1311701, auras = { 1311701 } }, -- Echo of Fury
+    { id = 1311704, auras = { 1311704 } }, -- Echo of Righteousness
+    { id = 1311705, auras = { 1311705 } }, -- Echo of Justice
+    { id = 1328198, auras = { 1328198 } }, -- Echo of Light
+    { id = 1328206, auras = { 1328206 } }, -- Echo of Wisdom
+  },
+  HUNTER = {
+    { id = 19306, ranks = { 20910, 20909, 19306 } }, -- Counterattack
+    { id = 1495, ranks = { 14271, 14270, 14269, 1495 } }, -- Mongoose Bite
+    { id = 415407, auras = { 415407 } }, -- Rapid Killing
+  },
+  ROGUE = {
+    { id = 14251, ranks = { 14251 } }, -- Riposte
+    { id = 1329283, ranks = { 1329283 } }, -- Shank
+    { id = 14143, auras = { 14143 } }, -- Remorseless Attacks
+    { id = 14278, auras = { 1329326 } }, -- Ghostly Strike
+  },
+  PRIEST = {
+    { id = 27828, auras = { 27828 } }, -- Focused Casting (Martyrdom)
+    { id = 1284536, auras = { 1284536 } }, -- Holy Purpose (Searing Light)
+  },
+  SHAMAN = {
+    { id = 16246, auras = { 16246 } }, -- Clearcasting
+    { id = 403, aliases = { 529, 548, 915, 943, 6041, 10391, 10392, 15207, 15208 },
+      auras = { 408505 }, minStacks = 5 }, -- Maelstrom Weapon / Lightning Bolt
+  },
+  MAGE = {
+    { id = 30455, auras = { 400670 } }, -- Fingers of Frost / Ice Lance
+    { id = 5143, aliases = { 5144, 5145, 8416, 8417, 10211, 10212, 25345 }, auras = { 400589 } }, -- Missile Barrage / Arcane Missiles
+    { id = 11366, aliases = { 12505, 12522, 12523, 12524, 12525, 12526, 18809 },
+      auras = { 400625 }, minStacks = 3 }, -- Hot Streak / Pyroblast
+    { id = 12536, auras = { 12536 } }, -- Clearcasting
+    { id = 1300140, auras = { 1300140 } }, -- Wit's End
+  },
+  WARLOCK = {
+    { id = 686, aliases = { 695, 705, 1088, 1106, 7641, 11659, 11660, 11661, 25307 },
+      auras = { 17941 } }, -- Shadow Trance / Shadow Bolt
+    { id = 6353, aliases = { 17924 }, auras = { 440873 } }, -- Decimation / Soul Fire
+  },
+  DRUID = {
+    { id = 16870, auras = { 16870 } }, -- Omen of Clarity
+    { id = 16886, auras = { 16886 } }, -- Nature's Grace
+    { id = 408255, auras = { 408255 } }, -- Eclipse
+  },
+}
+
+P.Supports.SpellProcAlerts = P.Supports.SpellProcs and C_Spell and C_Spell.IsSpellUsable
+  and C_Spell.GetSpellInfo and C_SpellBook and C_SpellBook.IsSpellKnown and SpellActivationOverlayMixin
+  and SpellActivationOverlayMixin.ShowAllOverlays and SpellActivationOverlayMixin.HideOverlays
+  and Enum and Enum.ScreenLocationType and Enum.ScreenLocationType.LeftRight ~= nil
+  and type(CreateFramePool) == "function" and type(Mixin) == "function"
+
+P.SpellProcEvents = {
+  "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "SPELL_UPDATE_USABLE", "ACTIONBAR_UPDATE_USABLE",
+  "SPELL_UPDATE_COOLDOWN", "UPDATE_SHAPESHIFT_FORM", "PLAYER_TARGET_CHANGED",
+  "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+  "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "CVAR_UPDATE",
+  "SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE",
+  "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE",
+}
+P.SpellProcUnitEvents = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and { "UNIT_AURA" } or {}
+P.SpellProcRebuildEvents = { PLAYER_ENTERING_WORLD = true, SPELLS_CHANGED = true }
+
+local function IsProcSpellKnown(spellID)
+  return plain(C_SpellBook.IsSpellKnown(spellID)) == true
+    or (C_SpellBook.IsSpellInSpellBook and plain(C_SpellBook.IsSpellInSpellBook(spellID)) == true)
+end
+
+local function AddProcSignal(signals, spellID)
+  for _, id in ipairs(signals) do if id == spellID then return end end
+  signals[#signals + 1] = spellID
+end
+
+local function BuildProcEntry(definition)
+  local signals = { definition.id }
+  for _, id in ipairs(definition.ranks or {}) do AddProcSignal(signals, id) end
+  for _, id in ipairs(definition.aliases or {}) do AddProcSignal(signals, id) end
+  for _, id in ipairs(definition.auras or {}) do AddProcSignal(signals, id) end
+  local name, texture
+  for _, id in ipairs(signals) do
+    local info = plain(C_Spell.GetSpellInfo(id))
+    name, texture = info and plain(info.name), info and plain(info.iconID)
+    if type(name) == "string" and type(texture) == "number" then break end
+  end
+  if type(name) ~= "string" or type(texture) ~= "number" then return nil end
+  return {
+    id = definition.id, name = name, texture = texture, signals = signals,
+    ranks = definition.ranks, auras = definition.auras, minStacks = definition.minStacks,
+    demonOrUndead = definition.demonOrUndead,
+  }
+end
+
+function P.ReadSpellProcEntries(classToken, discovered)
+  local entries, covered = {}, {}
+  for _, definition in ipairs(spellProcCatalog[classToken] or {}) do
+    local entry = BuildProcEntry(definition)
+    if entry then
+      entries[#entries + 1] = entry
+      for _, id in ipairs(entry.signals) do covered[id] = true end
+    end
+  end
+  local additional = {}
+  for id in pairs(discovered or {}) do
+    if type(id) == "number" and not covered[id] then
+      local entry = BuildProcEntry({ id = id })
+      if entry then additional[#additional + 1] = entry end
+    end
+  end
+  table.sort(additional, function(a, b) return a.id < b.id end)
+  for _, entry in ipairs(additional) do entries[#entries + 1] = entry end
+  return entries
+end
+
+function P.DiscoverSpellProc(event, spellID)
+  if event ~= "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" and event ~= "SPELL_ACTIVATION_OVERLAY_SHOW" then return nil end
+  spellID = plain(spellID)
+  if type(spellID) == "number" and IsProcSpellKnown(spellID) then return spellID end
+end
+
+local function HasProcAura(entry)
+  if not entry.auras or not C_UnitAuras or not C_UnitAuras.GetPlayerAuraBySpellID then return false end
+  for _, auraID in ipairs(entry.auras) do
+    local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, auraID)
+    aura = ok and plain(aura) or nil
+    if aura and plain(aura.spellId) == auraID then
+      if not entry.minStacks then return true end
+      local stacks = plain(aura.applications)
+      if type(stacks) == "number" and stacks >= entry.minStacks then return true end
+    end
+  end
+  return false
+end
+
+function P.IsSpellProcActive(entry)
+  if plain(UnitIsDeadOrGhost("player")) == true then return false end
+  local native = SpellActivationOverlayFrame and plain(SpellActivationOverlayFrame.overlaysInUse)
+  for _, spellID in ipairs(entry.signals) do
+    local overlays = native and plain(native[spellID])
+    if overlays and next(overlays) then return false end
+  end
+  if C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed then
+    for _, spellID in ipairs(entry.signals) do
+      if plain(C_SpellActivationOverlay.IsSpellOverlayed(spellID)) == true then return true end
+    end
+  end
+  if HasProcAura(entry) then return true end
+  if entry.ranks and plain(UnitExists("target")) == true then
+    if entry.demonOrUndead then
+      local _, creatureID = UnitCreatureType("target")
+      creatureID = plain(creatureID)
+      if (creatureID ~= 3 and creatureID ~= 6) or plain(UnitCanAttack("player", "target")) ~= true
+        or plain(UnitIsDeadOrGhost("target")) == true then return false end
+    end
+    for _, spellID in ipairs(entry.ranks) do
+      if IsProcSpellKnown(spellID) then
+        local usable, insufficientPower = C_Spell.IsSpellUsable(spellID)
+        return plain(usable) == true or plain(insufficientPower) == true
+      end
+    end
+  end
+  return false
+end
+
+function P.CreateSpellProcAlert()
+  local frame = CreateFrame("Frame", nil, UIParent)
+  Mixin(frame, SpellActivationOverlayMixin)
+  frame.overlaysInUse = {}
+  frame.overlayPool = CreateFramePool("FRAME", frame, "SpellActivationOverlayTemplate")
+  frame:SetSize(NATIVE_OVERLAY_SIZE, NATIVE_OVERLAY_SIZE)
+  frame:SetPoint("CENTER", UIParent, "CENTER")
+  frame:EnableMouse(false)
+  return frame
+end
+
+function P.SetSpellProcAlert(frame, shown, opacity, preview)
+  frame:SetAlpha(opacity / 100)
+  frame:SetFrameStrata(preview and "TOOLTIP" or "HIGH")
+  if frame.procShown == shown then return end
+  frame.procShown = shown
+  if shown then
+    frame:ShowAllOverlays(PROC_OVERLAY_ID, PROC_TEXTURE, Enum.ScreenLocationType.LeftRight, 1, 255, 115, 42)
+  else
+    frame:HideOverlays(PROC_OVERLAY_ID)
+  end
+end
+
 P.Supports.QueueInviteTimer = type(GetMaxBattlefieldID) == "function"
   and type(GetBattlefieldStatus) == "function" and type(GetBattlefieldPortExpiration) == "function"
 P.QueueInviteEvent = "UPDATE_BATTLEFIELD_STATUS"

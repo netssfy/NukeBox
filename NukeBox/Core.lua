@@ -23,6 +23,7 @@ local DEFAULTS = {
     alterac = { enemies = true, allies = true, objectives = true, twoColumns = false },
   },
   cooldowns = { characters = {} },
+  spellProcs = { overpower = true, classes = {} },
   markers = {
     enabled = true,
     showEnemies = true,
@@ -188,6 +189,7 @@ function handlers.ADDON_LOADED(name)
   end
   ns.Allies_Init()
   if P.Supports.KeyCooldowns then ns.KeyCooldowns_Init() end
+  if P.Supports.SpellProcAlerts then ns.SpellProcs_Init() end
   ns.Options_Init()
   ns.Controls_Init()
   if P.Supports.QueueInviteTimer then ns.QueueTimer_Init() end
@@ -343,6 +345,7 @@ function ns.Settings_Reset()
   ns.Settings_ApplyPanels()
   ns.Settings_ApplyMarkers()
   if P.Supports.KeyCooldowns then ns.KeyCooldowns_Refresh() end
+  if P.Supports.SpellProcAlerts then ns.SpellProcs_Rebuild() end
   ns.Options_Refresh()
   ns.Print("已重置")
 end

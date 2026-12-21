@@ -158,7 +158,7 @@ local function CreateCooldownEntryPicker(page, mode)
   for i, name in ipairs(mode.groups) do
     headings[i] = Label(content, "GameFontNormal", name, 0, 0)
   end
-  local empty = Label(content, "GameFontDisable", "原生冷却组暂无候选项目。", 0, -4)
+  local empty = Label(content, "GameFontDisable", mode.emptyText or "原生冷却组暂无候选项目。", 0, -4)
 
   local function RefreshButton(button)
     local selected = mode.isSelected(button.entry)
@@ -433,6 +433,54 @@ local function CreateKeyCooldownsPage()
   Settings.RegisterCanvasLayoutSubcategory(category, page.optionsRoot or page, "关键技能")
 end
 
+local function CreateSpellProcsPage()
+  local P = ns.Platform
+  local config = { opacity = P.GetSpellProcOpacity() }
+  local function DB() return config end
+  local function Apply()
+    if not P.SetSpellProcOpacity(config.opacity) then
+      ns.Print("游戏法术警报设置尚未就绪，请稍后重试")
+    end
+    ns.Options_Refresh()
+    if P.Supports.SpellProcAlerts then ns.SpellProcs_Refresh() end
+  end
+  local page = Page("NukeBox · 触发技能", "原生警报和插件补充提示共用不透明度。", P.Supports.SpellProcAlerts)
+  page.refresh[#page.refresh + 1] = function()
+    config.opacity = P.GetSpellProcOpacity()
+  end
+  Number(page, "法术警报不透明度 (%)", DB, "opacity", Apply, 0, 100, true)
+  if P.Supports.SpellProcAlerts then
+    local preview = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    preview:SetSize(120, 25)
+    preview:SetPoint("TOPLEFT", 20, page.y)
+    preview:SetText("预览弧线提示")
+    preview:SetScript("OnClick", function() ns.SpellProcs_Preview() end)
+    page.y = page.y - 20
+    CreateCooldownEntryPicker(page, {
+      title = "当前职业触发技能",
+      hint = "点击图标切换补充提示，绿色边框表示启用。右键预览。",
+      groups = { "技能与触发增益" },
+      emptyText = "当前职业暂无已识别的触发技能。",
+      readLayout = ns.SpellProcs_GetEntries,
+      isSelected = ns.SpellProcs_IsEnabled,
+      dimUnselected = true,
+      rightClick = true,
+      status = function(entry)
+        return ns.SpellProcs_IsEnabled(entry) and "补充提示已开启 · 左键关闭" or "补充提示已关闭 · 左键开启"
+      end,
+      onClick = function(entry, mouseButton)
+        if mouseButton == "RightButton" then ns.SpellProcs_Preview(entry)
+        else ns.SpellProcs_Toggle(entry) end
+      end,
+    })
+  end
+  page:RegisterEvent("CVAR_UPDATE")
+  page:SetScript("OnEvent", function()
+    if PageIsShown(page) then ns.Options_Refresh() end
+  end)
+  Settings.RegisterCanvasLayoutSubcategory(category, page.optionsRoot or page, "触发技能")
+end
+
 local function CreateOtherPage()
   local page = Page("NukeBox · 其他", "在此设置战场排队和墓地复活倒计时。")
   if ns.Platform.Supports.QueueInviteTimer then
@@ -503,6 +551,7 @@ function ns.Options_Init()
   Color(page, "友方边框颜色", "allyColor", Markers, markers)
   Settings.RegisterCanvasLayoutSubcategory(category, page, "职业标记")
   if ns.Platform.Supports.KeyCooldowns then CreateKeyCooldownsPage() end
+  if ns.Platform.Supports.SpellProcs then CreateSpellProcsPage() end
   if ns.Platform.Supports.QueueInviteTimer or ns.Platform.Supports.GraveyardTimer then CreateOtherPage() end
 end
 

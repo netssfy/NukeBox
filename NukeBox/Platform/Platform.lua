@@ -11,6 +11,16 @@ local addonName, ns = ...
 --   Supports.HealthPercentText  UnitHealthPercent with a 0..100 curve
 --   Supports.FriendlyNameplates friendly plates are addon-accessible (runtime)
 --   Supports.KeyCooldowns      native player cooldown tracking is available
+--   Supports.SpellProcs        native spell alert opacity setting is available
+--   GetSpellProcOpacity()      plain percent (0 means disabled)
+--   SetSpellProcOpacity(value) updates native spell alert setting; returns success boolean
+--   Supports.SpellProcAlerts  reactive spell state and native overlay template are available
+--   SpellProcEvents, SpellProcUnitEvents (player), SpellProcRebuildEvents (set)
+--   ReadSpellProcEntries(classToken, discovered) plain spell entries { id, name, texture, signals, ... }
+--   DiscoverSpellProc(event, ...) plain learned spell ID or nil from native activation
+--   IsSpellProcActive(entry)   plain bool; false when unknown or shown natively
+--   CreateSpellProcAlert()     separate native-style overlay container
+--   SetSpellProcAlert(frame, shown, opacity, preview) updates the container (opacity in percent)
 --   Supports.BattlefieldMap    client provides a native battlefield map
 --   Supports.ScoreTotals       scoreboard damage and healing columns are available
 --   Supports.ScoreRank         scoreboard PvP rank column is available

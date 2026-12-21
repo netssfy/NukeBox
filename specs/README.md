@@ -33,6 +33,8 @@
 
 | 0011 | [战场局势预测与战术报点](0011-bg-strategy.md) | `NukeBox/` | Implemented |
 
+| 0012 | [触发技能弧形提示](0012-spell-procs.md) | `NukeBox/` | Implemented |
+
 ## 平台文档
 
 | 客户端 | 文档 | Interface | 状态 |
