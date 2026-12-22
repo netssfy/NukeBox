@@ -17,7 +17,7 @@ local DEFAULTS = {
   queueTimer = { enabled = true, locked = false },
   graveyardTimer = { enabled = true, locked = false },
   battlegrounds = {
-    warsong = { enemies = true, allies = true },
+    warsong = { enemies = true, allies = true, objectives = true },
     arathi = { enemies = true, allies = true, objectives = true },
     darkspear = { enemies = true, allies = true, objectives = true },
     alterac = { enemies = true, allies = true, objectives = true, twoColumns = false },

@@ -502,8 +502,8 @@ local function AddBattlegroundPages()
     local page = Page("NukeBox · " .. battleground.label, "显示选项与对应的全局开关同时生效。")
     Check(page, "显示敌方面板", DB, "enemies", ns.Settings_ApplyPanels)
     Check(page, "显示队友面板", DB, "allies", ns.Settings_ApplyPanels)
-    if battleground.duration and ns.Platform.Supports.ObjectiveTimers then
-      Check(page, "显示资源争夺倒计时", DB, "objectives", ns.ObjectiveTimers_ApplyVisibility)
+    if battleground.title and ns.Platform.Supports.ObjectiveTimers then
+      Check(page, battleground.key == "warsong" and "显示战术快速提示" or "显示资源争夺倒计时", DB, "objectives", ns.ObjectiveTimers_ApplyVisibility)
     end
     if DB().twoColumns ~= nil then
       Check(page, "名单显示两列", DB, "twoColumns", ns.Settings_ApplyPanels)

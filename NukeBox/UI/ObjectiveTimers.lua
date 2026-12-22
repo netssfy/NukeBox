@@ -211,7 +211,7 @@ function ns.ObjectiveTimers_Init(anchor)
         pendingRestore = nil
       end
     end
-    local snapshot = P.ReadBattlegroundObjectives(battleground)
+    local snapshot = battleground.duration and P.ReadBattlegroundObjectives(battleground)
     if snapshot then
       local nextState = {}
       for name, objective in pairs(snapshot) do
@@ -247,7 +247,30 @@ function ns.ObjectiveTimers_Init(anchor)
     local count, lastGroup = 0, nil
     local resourceMap = battleground.key == "arathi" or battleground.key == "darkspear"
 
-    if resourceMap then
+    if battleground.key == "warsong" then
+      for _, flag in ipairs({ "我方旗帜", "敌方旗帜" }) do
+        for _, route in ipairs({ "墓地", "中路", "斜坡" }) do
+          count = count + 1
+          local message = flag .. "从" .. route .. "出来了！"
+          DisplayRow(count, message, "", nil, message)
+          if flag == "我方旗帜" then
+            rows[count].name:SetTextColor(0.3, 1, 0.4)
+          else
+            rows[count].name:SetTextColor(1, 0.35, 0.35)
+          end
+        end
+        for floor = 1, 3 do
+          count = count + 1
+          local message = flag .. "在" .. floor .. "楼！"
+          DisplayRow(count, message, "", nil, message)
+          if flag == "我方旗帜" then
+            rows[count].name:SetTextColor(0.3, 1, 0.4)
+          else
+            rows[count].name:SetTextColor(1, 0.35, 0.35)
+          end
+        end
+      end
+    elseif resourceMap then
       for _, item in ipairs(strategy(battleground, snapshot and state or {}, now)) do
         count = count + 1
         DisplayRow(count, item.text, "", nil, item.message)
@@ -277,7 +300,7 @@ function ns.ObjectiveTimers_Init(anchor)
     end
     for index = count + 1, #rows do rows[index]:Hide() end
     local width = 248
-    if resourceMap then
+    if resourceMap or battleground.key == "warsong" then
       width = math.max(MIN_RESOURCE_WIDTH, math.ceil(heading:GetStringWidth()) + 16)
       for index = 1, count do width = math.max(width, rows[index].requiredWidth) end
       width = math.ceil(width / 8) * 8

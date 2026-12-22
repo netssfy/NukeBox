@@ -838,7 +838,7 @@ local DARKSPEAR_ATTACKERS = {
 local DARKSPEAR_NODES = { [8768] = true, [8771] = true, [8772] = true, [8773] = true }
 
 P.Battlegrounds = {
-  { key = "warsong", label = "战歌峡谷", instance = 489, map = 1460 },
+  { key = "warsong", label = "战歌峡谷", instance = 489, map = 1460, title = "战歌战术提示" },
   {
     key = "arathi", label = "阿拉希盆地", instance = 529,
     title = "阿拉希争夺倒计时", map = 1461, duration = 60, attackers = ARATHI_ATTACKERS,
@@ -862,7 +862,7 @@ end
 
 function P.GetObjectiveBattleground()
   local battleground = P.GetBattleground()
-  if battleground and battleground.duration and not P.IsMatchComplete() then
+  if battleground and battleground.title and not P.IsMatchComplete() then
     return battleground
   end
 end
