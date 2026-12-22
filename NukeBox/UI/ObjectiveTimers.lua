@@ -287,6 +287,22 @@ function ns.ObjectiveTimers_Init(anchor)
         local message = side ~= nil and entry.name .. " " .. label .. (time ~= "" and " " .. time or "") or nil
         DisplayRow(count, entry.name .. " · " .. label, time, entry, message)
       end
+      if battleground.key == "darkspear" then
+        local bases = { "营地", "废墟", "哨塔", "沉船海湾" }
+        local callouts = {
+          { format = "我方旗手前往%s交旗！", color = { 0.3, 1, 0.4 } },
+          { format = "敌方旗手正前往%s！", color = { 1, 0.35, 0.35 } },
+          { format = "%s发现敌人，请速支援！", color = { 1, 0.65, 0.2 } },
+        }
+        for _, callout in ipairs(callouts) do
+          for _, base in ipairs(bases) do
+            count = count + 1
+            local message = string.format(callout.format, base)
+            DisplayRow(count, message, "", nil, message)
+            rows[count].name:SetTextColor(unpack(callout.color))
+          end
+        end
+      end
     else
       for _, entry in ipairs(active) do
         if entry.group ~= lastGroup then
