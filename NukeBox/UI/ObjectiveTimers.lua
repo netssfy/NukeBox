@@ -83,6 +83,84 @@ local function CreateRow(parent, index)
   return row
 end
 
+local function CreateTacticalKeypad(parent, announce)
+  local panel = CreateFrame("Frame", nil, parent)
+  panel:SetHeight(134)
+  local selected, groups = {}, {}
+  local actions = {
+    { "进攻", { 0.3, 1, 0.4 } }, { "防守", { 0.4, 0.75, 1 } },
+    { "支援", { 1, 0.65, 0.2 } }, { "敌情", { 1, 0.35, 0.35 } },
+  }
+  local preview = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  preview:SetPoint("TOPLEFT", 0, -87)
+  preview:SetPoint("RIGHT")
+  preview:SetJustifyH("LEFT")
+  local send = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  send:SetSize(76, 22)
+  send:SetPoint("BOTTOMRIGHT")
+  send:SetText("发送")
+  send:Disable()
+
+  local function Update()
+    local base, action, number = selected.base, selected.action, selected.number
+    local message
+    if base and action then
+      if action == "进攻" then message = "集中进攻" .. base .. "！"
+      elseif action == "防守" then message = "注意防守" .. base .. "！"
+      elseif action == "支援" then message = base .. "急需支援！"
+      elseif number == "大量" then message = base .. "发现大量敌人！"
+      elseif number then message = base .. "有" .. number .. "名敌人！"
+      else message = base .. "发现敌人！" end
+    end
+    for key, buttons in pairs(groups) do
+      for _, button in ipairs(buttons) do
+        if selected[key] == button.value then button:LockHighlight()
+        else button:UnlockHighlight() end
+      end
+    end
+    preview:SetText(message or "请选择据点和战术")
+    announce:Set(send, message)
+    announce.Refresh()
+  end
+
+  local function AddGroup(key, values, y)
+    local buttons = {}
+    groups[key] = buttons
+    for index, item in ipairs(values) do
+      local value, color = item[1], item[2]
+      local button = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+      button:SetSize(52, 23)
+      button:SetPoint("TOPLEFT", panel, "TOPLEFT", (index - 1) * 54, y)
+      button:SetText(value)
+      if color then button:GetFontString():SetTextColor(unpack(color)) end
+      button.value = value
+      buttons[index] = button
+      button:SetScript("OnClick", function()
+        if selected[key] == value then selected[key] = nil
+        else selected[key] = value end
+        if key == "number" and selected.number then selected.action = "敌情" end
+        if selected.action ~= "敌情" then selected.number = nil end
+        Update()
+      end)
+    end
+  end
+  AddGroup("base", { { "兽栏" }, { "农场" }, { "铁匠铺" }, { "伐木场" }, { "金矿" } }, 0)
+  AddGroup("number", { { "1" }, { "2" }, { "3" }, { "4" }, { "大量" } }, -28)
+  AddGroup("action", actions, -56)
+  local clear = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  clear:SetSize(76, 22)
+  clear:SetPoint("BOTTOMLEFT")
+  clear:SetText("清空")
+  function panel:Reset()
+    wipe(selected)
+    Update()
+  end
+  clear:SetScript("OnClick", function() panel:Reset() end)
+  panel:Reset()
+  panel:Hide()
+  return panel
+end
+
 function ns.ObjectiveTimers_ApplyPosition()
   if not frame then return end
   local point = NukeBoxDB.objectiveTimers.point
@@ -141,6 +219,7 @@ function ns.ObjectiveTimers_Init(anchor)
   measure:Hide()
   frame:Hide()
   local announce = ns.BGAnnounce_Create(frame)
+  local keypad = CreateTacticalKeypad(frame, announce)
 
   local ticker
   local currentBattleground
@@ -185,6 +264,8 @@ function ns.ObjectiveTimers_Init(anchor)
     local battleground = P.GetObjectiveBattleground()
     if battleground ~= currentBattleground then
       currentBattleground = battleground
+      keypad:Hide()
+      keypad:Reset()
       wipe(state)
       strategy = ns.BGStrategy_Create()
       if battleground then heading:SetText(battleground.title) end
@@ -276,7 +357,11 @@ function ns.ObjectiveTimers_Init(anchor)
         DisplayRow(count, item.text, "", nil, item.message)
       end
       local all = {}
-      for _, entry in pairs(state) do all[#all + 1] = entry end
+      for _, entry in pairs(state) do
+        if battleground.key ~= "arathi" or entry.contested then
+          all[#all + 1] = entry
+        end
+      end
       table.sort(all, function(a, b) return a.name < b.name end)
       for _, entry in ipairs(all) do
         local side = entry.attacker or entry.owner
@@ -321,8 +406,19 @@ function ns.ObjectiveTimers_Init(anchor)
       for index = 1, count do width = math.max(width, rows[index].requiredWidth) end
       width = math.ceil(width / 8) * 8
     end
+    local keypadHeight = 0
+    if battleground.key == "arathi" then
+      width = math.max(width, 288)
+      keypad:ClearAllPoints()
+      keypad:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -28 - count * ROW_HEIGHT)
+      keypad:SetPoint("RIGHT", frame, "RIGHT", -8, 0)
+      keypad:Show()
+      keypadHeight = keypad:GetHeight() + 5
+    else
+      keypad:Hide()
+    end
     if frame:GetWidth() ~= width then frame:SetWidth(width) end
-    frame:SetHeight(28 + count * ROW_HEIGHT)
+    frame:SetHeight(28 + count * ROW_HEIGHT + keypadHeight)
     frame.hasActiveObjectives = count > 0
     ns.ObjectiveTimers_ApplyVisibility()
     announce.Refresh()

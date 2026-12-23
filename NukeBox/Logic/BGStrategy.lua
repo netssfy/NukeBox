@@ -43,17 +43,15 @@ function ns.BGStrategy_Create()
   return function(battleground, objectives, now)
     local result = {}
     local function Add(text, message) result[#result + 1] = { text = text, message = message } end
-    local count, contested, neutral = { 0, 0 }, { {}, {} }, {}
+    local count, contested = { 0, 0 }, { {}, {} }
     local total, known = 0, true
     for _, entry in pairs(objectives) do
       total = total + 1
       if entry.attacker then
         table.insert(contested[entry.attacker], entry.name)
-      elseif entry.owner == 0 then
-        neutral[#neutral + 1] = entry.name
       elseif entry.owner == 1 or entry.owner == 2 then
         count[entry.owner] = count[entry.owner] + 1
-      else
+      elseif entry.owner ~= 0 then
         known = false
       end
     end
@@ -100,19 +98,17 @@ function ns.BGStrategy_Create()
       end
     else
       tracks = {}
-      Add("资源预测 · 等待完整地图和积分")
+      Add(known and "资源预测 · 等待可读积分" or "资源预测 · 等待完整地图")
     end
     local side = P.ResourcePlayerSide()
     if side and known then
       local enemy = 3 - side
-      table.sort(contested[enemy]); table.sort(contested[side]); table.sort(neutral)
+      table.sort(contested[enemy]); table.sort(contested[side])
       local text
       if #contested[enemy] > 0 then
         text = "敌方争夺 " .. table.concat(contested[enemy], "、") .. "，优先打断"
       elseif #contested[side] > 0 then
         text = "我方争夺 " .. table.concat(contested[side], "、") .. "，注意保护"
-      elseif #neutral > 0 then
-        text = "争取中立点 " .. table.concat(neutral, "、")
       elseif count[side] > count[enemy] then
         text = "保持现有占点，注意回防"
       else

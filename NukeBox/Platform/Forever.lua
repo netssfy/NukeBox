@@ -937,8 +937,24 @@ end
 function P.ReadResourceScores(battleground)
   local widgets = C_UIWidgetManager
   if not widgets then return end
-  local a, h, maximum
-  if battleground.key == "arathi" and widgets.GetIconAndTextWidgetVisualizationInfo then
+  local function Valid(a, h, maximum)
+    return type(a) == "number" and type(h) == "number" and type(maximum) == "number"
+      and maximum > 0 and a >= 0 and h >= 0 and a <= maximum and h <= maximum
+  end
+  local function ReadBar(id)
+    if not widgets.GetDoubleStatusBarWidgetVisualizationInfo then return end
+    local info = plain(widgets.GetDoubleStatusBarWidgetVisualizationInfo(id))
+    if not info then return end
+    local a, h, maximum = plain(info.leftBarValue), plain(info.rightBarValue), plain(info.leftBarMax)
+    if maximum == plain(info.rightBarMax) and Valid(a, h, maximum) then
+      return a, h, maximum
+    end
+  end
+  if battleground.key == "darkspear" then return ReadBar(7467) end
+  if battleground.key ~= "arathi" then return end
+  local a, h, maximum = ReadBar(1671)
+  if a then return a, h, maximum end
+  if widgets.GetIconAndTextWidgetVisualizationInfo then
     local function Read(id)
       local info = plain(widgets.GetIconAndTextWidgetVisualizationInfo(id))
       local text = info and plain(info.text)
@@ -950,15 +966,8 @@ function P.ReadResourceScores(battleground)
     a, maximum = Read(1893)
     h, otherMax = Read(1894)
     if maximum ~= otherMax then return end
-  elseif battleground.key == "darkspear" and widgets.GetDoubleStatusBarWidgetVisualizationInfo then
-    local info = plain(widgets.GetDoubleStatusBarWidgetVisualizationInfo(7467))
-    if not info then return end
-    a, h, maximum = plain(info.leftBarValue), plain(info.rightBarValue), plain(info.leftBarMax)
-    local otherMax = plain(info.rightBarMax)
-    if otherMax and otherMax ~= maximum then return end
   end
-  if type(a) == "number" and type(h) == "number" and type(maximum) == "number"
-    and maximum > 0 and a >= 0 and h >= 0 and a <= maximum and h <= maximum then
+  if Valid(a, h, maximum) then
     return a, h, maximum
   end
 end
