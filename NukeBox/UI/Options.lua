@@ -55,11 +55,20 @@ local function Check(page, label, getDB, key, apply)
   page.y = page.y - 32
 end
 
-local function BindConfirmedInput(input, confirmButton, label, hint, getDB, key, apply, formatValue, parseValue)
+local function Input(page, label, hint, getDB, key, apply, formatValue, parseValue)
+  Label(page, "GameFontHighlight", label, 20, page.y - 5)
+  local input = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+  input:SetSize(90, 24)
+  input:SetPoint("TOPLEFT", 194, page.y)
   input:SetAutoFocus(false)
   input:SetMaxLetters(18)
+
+  local confirmButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+  confirmButton:SetSize(58, 24)
+  confirmButton:SetPoint("LEFT", input, "RIGHT", 8, 0)
   confirmButton:SetText("确定")
   confirmButton:SetEnabled(false)
+  Label(page, "GameFontDisable", hint, 360, page.y - 5)
 
   local editing = false
   local function Refresh()
@@ -87,6 +96,7 @@ local function BindConfirmedInput(input, confirmButton, label, hint, getDB, key,
     if changed then ns.Print(label .. "已保存：" .. formatValue(value)) end
   end
 
+  page.refresh[#page.refresh + 1] = Refresh
   input:SetScript("OnEditFocusGained", function(self)
     editing = true
     confirmButton:SetEnabled(true)
@@ -105,37 +115,15 @@ local function BindConfirmedInput(input, confirmButton, label, hint, getDB, key,
   end)
   input:SetScript("OnEnterPressed", Save)
   confirmButton:SetScript("OnClick", Save)
-  return Refresh
-end
-
-local function Input(page, label, hint, getDB, key, apply, formatValue, parseValue)
-  Label(page, "GameFontHighlight", label, 20, page.y - 5)
-  local input = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
-  input:SetSize(90, 24)
-  input:SetPoint("TOPLEFT", 194, page.y)
-  local confirmButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-  confirmButton:SetSize(58, 24)
-  confirmButton:SetPoint("LEFT", input, "RIGHT", 8, 0)
-  Label(page, "GameFontDisable", hint, 360, page.y - 5)
-  page.refresh[#page.refresh + 1] =
-    BindConfirmedInput(input, confirmButton, label, hint, getDB, key, apply, formatValue, parseValue)
   page.y = page.y - 33
-end
-
-local function ParseNumber(text, min, max, integer)
-  local n = tonumber(text)
-  if n and n >= min and n <= max and (not integer or n % 1 == 0) then return n end
 end
 
 local function Number(page, label, getDB, key, apply, min, max, integer)
   Input(page, label, min .. "–" .. max .. (integer and "（整数）" or ""), getDB, key, apply,
-    tostring, function(text) return ParseNumber(text, min, max, integer) end)
-end
-
-function ns.Options_BindCooldownBackgroundInput(input, confirmButton)
-  return BindConfirmedInput(input, confirmButton, "冷却组背景不透明度", "0–100（整数）",
-    ns.KeyCooldowns_GetConfig, "backgroundOpacity", ns.KeyCooldowns_ApplyBackgroundOpacity,
-    tostring, function(text) return ParseNumber(text, 0, 100, true) end)
+    tostring, function(text)
+      local n = tonumber(text)
+      if n and n >= min and n <= max and (not integer or n % 1 == 0) then return n end
+    end)
 end
 
 local function Color(page, label, key, getDB, apply)
@@ -397,6 +385,8 @@ local function CreateKeyCooldownsPage()
   local page = Page("NukeBox · 关键技能", "队列随原生冷却设置更新。数值输入后点击确定或按回车保存。", scrollable)
   Check(page, "显示个人冷却队列", ns.KeyCooldowns_GetConfig, "enabled", ns.KeyCooldowns_Refresh)
   Check(page, "锁定冷却组位置（解锁后整体拖动）", ns.KeyCooldowns_GetConfig, "locked", ns.KeyCooldowns_Refresh)
+  Number(page, "冷却组背景不透明度 (%)", ns.KeyCooldowns_GetConfig, "backgroundOpacity",
+    ns.KeyCooldowns_ApplyBackgroundOpacity, 0, 100, true)
   Check(page, "锁定冷却就绪提示位置（解锁后拖动提示框）", ns.KeyCooldowns_GetConfig, "centerLocked", ns.KeyCooldowns_ApplyCenterSettings)
   Number(page, "冷却就绪提示时长（秒）", ns.KeyCooldowns_GetConfig, "centerDuration", ns.KeyCooldowns_ApplyCenterSettings, 0.5, 10)
   local voiceTest

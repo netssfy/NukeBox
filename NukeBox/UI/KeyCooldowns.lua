@@ -2,10 +2,10 @@ local addonName, ns = ...
 
 local P = ns.Platform
 local SIZE, GAP, PADDING = 38, 5, 5
-local ROW_HEIGHT, ROW_GAP, GROUP_PADDING, GRIP_HEIGHT = SIZE + 2 * PADDING, 3, 4, 26
-local GRIP_WIDTH = 270
+local ROW_HEIGHT, ROW_GAP, GROUP_PADDING, GRIP_HEIGHT = SIZE + 2 * PADDING, 3, 4, 18
 local ACCENT_WIDTH = 4
-local DEFAULT_BACKGROUND_OPACITY = 88
+local DEFAULT_BACKGROUND_OPACITY = 20
+local ROW_BACKGROUND_ALPHA = 75 / 88
 local COLORS = { { 0.94, 0.28, 0.28 }, { 0.27, 0.58, 1 }, { 0.29, 0.80, 0.42 } }
 local bar, centerAnchor, centerPlaceholder, groupGrip
 local groupMoving
@@ -134,7 +134,7 @@ local function LayoutGroup()
   bar:SetFrameStrata(unlocked and "TOOLTIP" or "MEDIUM")
   groupGrip:SetShown(not not unlocked)
 
-  local width = unlocked and GRIP_WIDTH or 0
+  local width = unlocked and 158 or 0
   local visible = {}
   for _, row in ipairs(rows) do
     local shown = enabled and (row.hasItems or unlocked)
@@ -717,28 +717,10 @@ function ns.KeyCooldowns_Init()
   bar.background = bg
   ns.AddBorder(bar, 1, 0.30, 0.34, 0.40, 0.9)
 
-  groupGrip = CreateFrame("Frame", nil, bar)
-  groupGrip:SetSize(GRIP_WIDTH, GRIP_HEIGHT)
-  groupGrip:SetPoint("TOP", 0, -GROUP_PADDING)
-
-  local dragLabel = groupGrip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  dragLabel:SetPoint("LEFT", 8, 0)
-  dragLabel:SetText("拖动冷却组")
-  dragLabel:SetTextColor(0.77, 0.81, 0.88)
-
-  local opacityLabel = groupGrip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  opacityLabel:SetPoint("LEFT", dragLabel, "RIGHT", 14, 0)
-  opacityLabel:SetText("背景不透明度 (%)")
-
-  local input = CreateFrame("EditBox", nil, groupGrip, "InputBoxTemplate")
-  input:SetSize(36, 24)
-  input:SetPoint("LEFT", opacityLabel, "RIGHT", 10, 0)
-  local confirm = CreateFrame("Button", nil, groupGrip, "UIPanelButtonTemplate")
-  confirm:SetSize(46, 24)
-  confirm:SetPoint("LEFT", input, "RIGHT", 8, 0)
-  local refreshOpacity = ns.Options_BindCooldownBackgroundInput(input, confirm)
-  groupGrip:SetScript("OnShow", refreshOpacity)
-  groupGrip:SetScript("OnHide", function() input:ClearFocus() end)
+  groupGrip = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  groupGrip:SetPoint("TOP", 0, -5)
+  groupGrip:SetText("拖动冷却组")
+  groupGrip:SetTextColor(0.77, 0.81, 0.88)
 
   for i, color in ipairs(COLORS) do
     local row = CreateFrame("Frame", nil, bar)
@@ -749,7 +731,7 @@ function ns.KeyCooldowns_Init()
     local fill = row:CreateTexture(nil, "BACKGROUND")
     fill:SetAllPoints()
     fill:SetColorTexture(color[1] * 0.16, color[2] * 0.16, color[3] * 0.16,
-      75 / DEFAULT_BACKGROUND_OPACITY)
+      ROW_BACKGROUND_ALPHA)
     row.background = fill
     ns.AddBorder(row, 1, color[1], color[2], color[3], 0.62)
     local accent = row:CreateTexture(nil, "ARTWORK")
