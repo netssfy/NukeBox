@@ -35,6 +35,12 @@
 
 | 0012 | [触发技能弧形提示](0012-spell-procs.md) | `NukeBox/` | Implemented |
 
+## 用户文档
+
+仓库根目录的 [README](../README.md) 汇总当前 Forever 版本的用户可用功能、配置入口、命令和验证步骤。功能变更后按对应 spec、`NukeBox.toc` 加载模块、配置页和命令帮助核对 README；已退役的功能只保留在规格索引中。仍需进游戏检查的行为以各功能 spec 的验证说明为准。
+
+README 的界面预览暂用 `docs/images/nukebox-preview.png`。确认相对路径能加载图片，拿到实机截图后可直接替换同名 PNG。
+
 ## 平台文档
 
 | 客户端 | 文档 | Interface | 状态 |
