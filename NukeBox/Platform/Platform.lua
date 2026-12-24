@@ -7,7 +7,6 @@ local addonName, ns = ...
 -- Contract:
 --   client                      "forever" | "retail" (debug print only)
 --   Supports.CarrierUnits       arenaN tokens identify BG objective carriers
---   Supports.CastDuration       Unit*Duration + StatusBar:SetTimerDuration
 --   Supports.HealthPercentText  UnitHealthPercent with a 0..100 curve
 --   Supports.FriendlyNameplates friendly plates are addon-accessible (runtime)
 --   Supports.KeyCooldowns      native player cooldown tracking is available
@@ -105,7 +104,6 @@ local addonName, ns = ...
 --   ClassColor(token)           r, g, b (grey fallback)
 --   SetHealth(bar, unit)        pass health straight to a StatusBar
 --   HealthPercentText(unit)     possibly-secret string or nil
---   CastInfo(unit)              duration, direction, text, texture, isChannel | nil
 --   SetRaidIcon(texture, unit)  true when shown
 --   NameplateCVars              { enemies = name, allies = name }
 --   CarrierUnits                list of arenaN tokens to scan

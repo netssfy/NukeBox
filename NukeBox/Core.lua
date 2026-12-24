@@ -10,7 +10,6 @@ local DEFAULTS = {
   enemies = { enabled = true, point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0, opacity = 80 },
   allies = { enabled = true, point = { "CENTER", "UIParent", "CENTER", -300, 0 }, scale = 1.0, opacity = 80 },
   locked = false,
-  showCast = true,
   compactAt = 16,
   controls = { collapsed = false },
   objectiveTimers = { enabled = true },
@@ -69,8 +68,6 @@ local BG_EVENTS = {
   "ARENA_OPPONENT_UPDATE", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
   "FORBIDDEN_NAME_PLATE_UNIT_ADDED", "PLAYER_FOCUS_CHANGED",
   "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_CONNECTION", "RAID_TARGET_UPDATE",
-  "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED",
-  "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
 }
 
 -- Rows to update for a unit token (enemy binding and/or ally raidN).
@@ -265,16 +262,6 @@ function handlers.UNIT_HEALTH(unit)
 end
 handlers.UNIT_MAXHEALTH = handlers.UNIT_HEALTH
 handlers.UNIT_CONNECTION = handlers.UNIT_HEALTH
-
-local function OnCast(unit)
-  RowsForUnit(unit, ns.Row_UpdateCast)
-end
-handlers.UNIT_SPELLCAST_START = OnCast
-handlers.UNIT_SPELLCAST_STOP = OnCast
-handlers.UNIT_SPELLCAST_FAILED = OnCast
-handlers.UNIT_SPELLCAST_INTERRUPTED = OnCast
-handlers.UNIT_SPELLCAST_CHANNEL_START = OnCast
-handlers.UNIT_SPELLCAST_CHANNEL_STOP = OnCast
 
 function handlers.RAID_TARGET_UPDATE()
   for _, panel in pairs(ns.panels) do

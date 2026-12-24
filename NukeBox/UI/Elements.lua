@@ -19,7 +19,6 @@ function ns.Row_SetCompact(row, compact, height)
     row.nameText:SetPoint("LEFT", row.classIcon, "RIGHT", 4, 0)
   end
   row.nameText:SetPoint("RIGHT", row.health, "RIGHT", compact and -31 or -69, 0)
-  if compact then row.cast:Hide() end
 end
 
 local function SetClassVisuals(row, rec)
@@ -51,25 +50,6 @@ function ns.Row_UpdateHealth(row)
       row.health:SetStatusBarColor(r, g, b)
     end
   end
-end
-
-function ns.Row_UpdateCast(row)
-  local rec = row.rec
-  local cast = row.cast
-  if row.compact or not NukeBoxDB.showCast or not rec or not rec.unit or rec.isAlly then
-    cast:Hide()
-    return
-  end
-  local duration, direction, text, texture, isChannel = P.CastInfo(rec.unit)
-  if not duration then
-    cast:Hide()
-    return
-  end
-  cast:SetStatusBarColor(isChannel and 0.3 or 1, isChannel and 0.8 or 0.7, isChannel and 0.3 or 0)
-  cast:SetTimerDuration(duration, Enum.StatusBarInterpolation.Immediate, direction)
-  cast.text:SetText(text)
-  cast.icon:SetTexture(texture)
-  cast:Show()
 end
 
 function ns.Row_UpdateRaidIcon(row)
@@ -125,7 +105,6 @@ function ns.Row_Refresh(row)
     ns.TestMode_FillRow(row)
   else
     ns.Row_UpdateHealth(row)
-    ns.Row_UpdateCast(row)
     ns.Row_UpdateRaidIcon(row)
   end
   ns.Row_UpdateState(row)

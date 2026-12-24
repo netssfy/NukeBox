@@ -10,10 +10,8 @@ local pcall, type, format = pcall, type, string.format
 local UnitExists, UnitIsPlayer, UnitName = UnitExists, UnitIsPlayer, UnitName
 local UnitClassBase, UnitCanAttack, UnitGUID = UnitClassBase, UnitCanAttack, UnitGUID
 local UnitHealth, UnitHealthMax, UnitHealthPercent = UnitHealth, UnitHealthMax, UnitHealthPercent
-local UnitCastingInfo, UnitChannelInfo = UnitCastingInfo, UnitChannelInfo
 local UnitIsConnected, UnitIsDeadOrGhost = UnitIsConnected, UnitIsDeadOrGhost
 local UnitIsGhost, GetAreaSpiritHealerTime = UnitIsGhost, GetAreaSpiritHealerTime
-local UnitCastingDuration, UnitChannelDuration = UnitCastingDuration, UnitChannelDuration
 local GetRaidTargetIndex, SetRaidTargetIconTexture = GetRaidTargetIndex, SetRaidTargetIconTexture
 local IsInInstance, GetInstanceInfo = IsInInstance, GetInstanceInfo
 local IsInRaid, GetNumGroupMembers = IsInRaid, GetNumGroupMembers
@@ -26,7 +24,6 @@ local C_AreaPoiInfo = C_AreaPoiInfo
 
 P.client = "forever"
 P.Supports.CarrierUnits = true
-P.Supports.CastDuration = UnitCastingDuration ~= nil and UnitChannelDuration ~= nil
 P.Supports.HealthPercentText = UnitHealthPercent ~= nil and CurveConstants ~= nil and CurveConstants.ScaleTo100 ~= nil
 P.Supports.FriendlyNameplates = true -- flipped to false at runtime by Markers
 P.Supports.BattlefieldMap = type(BattlefieldMap_ToggleUI) == "function"
@@ -1483,20 +1480,6 @@ function P.HealthPercentText(unit)
   local ok, text = pcall(format, "%.0f%%", UnitHealthPercent(unit, true, CurveConstants.ScaleTo100))
   if ok then return text end
   return nil
-end
-
--- Pattern from BGEFixed CastBar.lua 209-233. Branching on the cast name
--- mirrors BGEFixed; whether it may be secret here is [待验证].
-function P.CastInfo(unit)
-  if not P.Supports.CastDuration then return nil end
-  local name, text, texture, _, _, isTradeSkill = UnitCastingInfo(unit)
-  if name then
-    if isTradeSkill then return nil end
-    return UnitCastingDuration(unit), Enum.StatusBarTimerDirection.ElapsedTime, text, texture, false
-  end
-  name, text, texture, _, _, isTradeSkill = UnitChannelInfo(unit)
-  if not name or isTradeSkill then return nil end
-  return UnitChannelDuration(unit), Enum.StatusBarTimerDirection.RemainingTime, text, texture, true
 end
 
 -- The index may be secret; only a nil check is done (BGEFixed RaidTargetIcon.lua).

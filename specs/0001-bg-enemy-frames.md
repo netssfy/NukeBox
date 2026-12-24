@@ -14,7 +14,7 @@
 **可行性结论（摘要）**
 
 - 名单、职业、旗手标记、点击选中：可行。专精列已取消（Forever 只有天赋分支，计分板拿不到，见 [Forever](platform/forever.md) §3）。
-- 血量和施法条：只对"当前能看到的"敌人可行，也就是姓名板可见、或者是目标 / 焦点 / 旗手。
+- 血量：只对"当前能看到的"敌人可行，也就是姓名板可见、或者是目标 / 焦点 / 旗手。
 - **任意关键技能冷却：不可行**（Forever 禁止插件注册 CLEU，敌方 spellID 是秘密值）。PvP 饰品冷却在战场也拿不到（见 §2 不做）。
 
 ## 2. 范围
@@ -24,7 +24,7 @@
 1. 敌方名单面板，覆盖 Forever 全部 4 个战场：战歌峡谷 10v10、阿拉希盆地 15v15、黑矛群岛 15v15、奥特兰克山谷 40v40。
 2. 每行左侧为职业色血量条、名字、职业图标、旗手和团队标记，右侧为本场累计伤害和治疗；外侧有细黑边框。
 3. 血量条在单位绑定时实时更新，未绑定时显示上次值。
-4. 已绑定单位的施法条。
+4. 敌我列表共用行高和行距。
 5. 点击行：左键选中，右键设焦点。
 6. 高亮"我当前的目标"。
 7. 敌方职业统计随标题栏宽度自动换行，下方名单随表头高度下移。
@@ -129,7 +129,6 @@ record = ns.players[key]
 | PvP 军阶 | [Forever 计分板](https://raw.githubusercontent.com/Gethe/wow-ui-source/forever/Interface/AddOns/Blizzard_PVPMatch/Camelot/PVPMatchTableOverrides.lua)的 `honorLevel` | `UPDATE_BATTLEFIELD_SCORE` | 每个玩家格右侧增加「军阶」列，例如 `R14`。零值或字段缺失时留空。秘密值交给客户端格式化后直接显示。单列、奥山双列和紧凑模式均显示 |
 | 血量条 | `UnitHealthMax(unit)` → `SetMinMaxValues(0, max)`；`UnitHealth(unit)` → `SetValue` | `UNIT_HEALTH`、`UNIT_MAXHEALTH`（只处理已绑定 token） | 原样传给控件，不计算百分比；百分比文本用 `UnitHealthPercent(unit, true, CurveConstants.ScaleTo100)` 加 `string.format` |
 | 未绑定状态 | — | 解绑时 | 保留上次的值，行的透明度由面板设置决定 |
-| 施法条 | `UnitCastingInfo` / `UnitChannelInfo`（图标、名字），`UnitCastingDuration` / `UnitChannelDuration` → `SetTimerDuration` | `UNIT_SPELLCAST_START` / `_STOP` / `_FAILED` / `_INTERRUPTED` / `_CHANNEL_START` / `_CHANNEL_STOP`（只处理已绑定 token） | 只显示 |
 | 饰品冷却 | v1 不做，见 §2 | — | — |
 | 旗手标记 | `ARENA_OPPONENT_UPDATE` + 扫描 `arena1..2`（`UnitExists`）；arena1 = 部落旗手、arena2 = 联盟旗手（BGEFixed `ObjectiveAndRespawn.lua` 212–213） | 同左；`reason == "cleared"` 时解绑 | v1 不解析 `CHAT_MSG_BG_SYSTEM_*`（依赖本地化文本） |
 | 团队标记 | `GetRaidTargetIndex(unit)` | `RAID_TARGET_UPDATE` | 是秘密值时不显示 |
@@ -145,7 +144,7 @@ v1 不估算饰品冷却：BGEFixed 的估算冷却只靠"有人用了饰品"这
   - `displayName` 在 Forever 上是"名 姓"，带空格。`/targetexact` 对带空格名字的处理 **[待验证]**。
 - 不使用 SecureHandler 片段（`SecureHandlerWrapScript`、`SetAttribute("_onclick", ...)` 等）：Forever beta 报告片段无法编译。
 - 行的创建、`SetAttribute`、`SetPoint`、`Show` / `Hide`、父框体移动和缩放，都**只能在 `not InCombatLockdown()` 时执行**。
-- 战斗中名单变化时，只更新非安全子控件（文字、血量条、冷却），把重建请求放进队列 `ns.pendingLayout = true`，在 `PLAYER_REGEN_ENABLED` 执行。
+- 战斗中名单变化时，只更新非安全子控件（文字、血量条），把重建请求放进队列 `ns.pendingLayout = true`，在 `PLAYER_REGEN_ENABLED` 执行。
 - 预创建行池：激活时按战场人数上限预建（战歌 10 行，阿拉希 / 黑矛群岛 15 行，奥特兰克 40 行）。这样即使战斗中有人加入，也只需填数据。
 
 **已知限制**：战斗中有新人加入时，他的行可能还没有绑定 macrotext，点了没反应。脱战后会自动修复。
@@ -165,7 +164,7 @@ v1 不估算饰品冷却：BGEFixed 的估算冷却只靠"有人用了饰品"这
 - 伤害、治疗和军阶使用计分板提供的非秘密原始数值。当前值暂时受保护或缺失时保留本场最近一次可读的排序数值，尚无可读历史的项目排在末尾；同值按姓名及唯一键确定顺序。受限排序用灰色方向标记，战斗锁定等待重排时用橙色方向标记，表头悬停说明状态。离开战场清除历史。计分板刷新时重新排序；战斗锁定期间保留当前行内容与点击目标的对应，排队到脱战后应用最新名单和排序。第一列保留标题拖动功能。
 - 点击数值表头及脱战时主动请求战场计分板，收到更新后重新排序。表头悬停显示可用于排序人数（包括历史值）和总人数。若脱战点击时全部数值不可读且没有历史值，在聊天框提示原因；升降序仍保留，后续数据可用时自动应用。
 - 验证：在 `/nb test 40` 中确认所有表头默认显示排序图标，点击各两次检查职业分组和数值升降序，双列两组标题同步；实战验证每次计分板更新、秘密值由可读变为不可读时保留历史顺序、恢复可读时自动更新，以及战斗中点击后脱战重排，确保点击选中对应名字。
-- 敌人数达到 `compactAt`（默认 16）时启用紧凑模式，行高 14px，隐藏职业图标、施法条和血量百分比，保留伤害和治疗列。
+- 敌人数达到 `compactAt`（默认 16）时启用紧凑模式，行高 14px，隐藏职业图标和血量百分比，保留伤害和治疗列。
 - 敵方面板不透明度默认 80%，可在详细配置中独立调整。当前目标行有黄色边框。旗手行显示旗帜图标并带橙色边框。
 
 ## 10. 设置（SavedVariables）
@@ -186,7 +185,6 @@ NukeBoxDB = {
   enemies   = { enabled = true, point = { "CENTER", "UIParent", "CENTER", 300, 0 }, scale = 1.0, opacity = 80 },
   allies    = { point = { "CENTER", "UIParent", "CENTER", -300, 0 }, scale = 1.0 },  -- 见 0003
   locked    = false,
-  showCast  = true,
   compactAt = 16,      -- 人数 >= 此值启用压缩模式
   markers   = { ... }, -- 见 0002 §8
 }
@@ -205,7 +203,7 @@ NukeBoxDB = {
 | `/nb config` | 打开游戏内配置，见 [0005](0005-options-and-controls.md) |
 | `/nb lock` / `unlock` | 锁定 / 解锁拖动 |
 | `/nb scale <0.5-2>` | 缩放两个面板 |
-| `/nb test [10\|15\|40]` | 切换测试模式：假敌人 + 假队友，模拟血量、施法、伤害和治疗 |
+| `/nb test [10\|15\|40]` | 切换测试模式：假敌人 + 假队友，模拟血量、伤害和治疗 |
 | `/nb allies on\|off` | 队友面板开关，见 [0003](0003-bg-ally-frames.md) |
 | `/nb reset` | 重置位置和设置 |
 | `/nb markers ...` | 头顶职业标记，见 [0002](0002-bg-class-markers.md) §8 |
@@ -226,7 +224,7 @@ NukeBox/
     NameplateCVars.lua -- 业务层：0002 的姓名板 CVar 保存 / 恢复
   UI/
     Frames.lua      -- 面板、行池、布局、安全属性、战斗锁队列（敌方与队友共用）
-    Elements.lua    -- 血量 / 施法 / 标记更新
+    Elements.lua    -- 血量 / 标记更新
     Allies.lua      -- 0003 队友面板
     Markers.lua     -- 0002 头顶职业标记
     TestMode.lua    -- 假数据
@@ -238,7 +236,7 @@ NukeBox/
 | 接口 | 说明 |
 | ---- | ---- |
 | `ns.Platform.client` | `"forever"` / `"retail"`，仅供调试打印，业务层不得据此分支 |
-| `ns.Platform.Supports` | 能力标记：`CarrierUnits`、`CastDuration`、`HealthPercentText`、`FriendlyNameplates` |
+| `ns.Platform.Supports` | 能力标记：`CarrierUnits`、`HealthPercentText`、`FriendlyNameplates` |
 | `ns.Platform.Battlegrounds` | 当前客户端的战场列表与人数上限（行池大小） |
 | `ns.Platform.IsInBattleground()` | 是否在战场 |
 | `ns.Platform.ReadScoreboard()` | 返回规范化数组 `{ key, displayName, classToken, isEnemy }`；己方阵营未确认时返回 nil |
@@ -261,6 +259,8 @@ NukeBox/
 6. ~~专精列~~ → 取消（已定）。
 
 ## 14. 验收标准
+
+- 用 `/nb test 10` 和 `/nb test 40` 核对敌我双方在同一模式下行高和行距一致，血条下方没有施法条占位。用 `/nb config` 确认已移除施法条开关，旧存档中的 `showCast` 不影响布局。客户端内待验证。
 
 - 用 `/nb test 40` 检查军阶列及奥山双列标题对齐。实战对照原生计分板，检查军阶刷新和未评级留空，包含受 PvP 限制的场景 **[待验证]**。
 

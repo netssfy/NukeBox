@@ -8,7 +8,6 @@ local BAR_TEXTURE = "Interface\\TargetingFrame\\UI-StatusBar"
 local WIDTH = 148
 local COLUMN_GAP = 3
 local ROW_H, ROW_H_COMPACT = 24, 14
-local CAST_H = 8
 local HEADER_H = 16
 local HEADER_PAD_X, HEADER_PAD_Y = 4, 2
 local SCORE_WIDTH = 46
@@ -124,27 +123,6 @@ local function CreateRow(panel, index)
   flag:Hide()
   row.flagIcon = flag
 
-  local cast = CreateFrame("StatusBar", nil, c)
-  cast:SetPoint("TOPLEFT", health, "BOTTOMLEFT", 0, 0)
-  cast:SetPoint("TOPRIGHT", health, "BOTTOMRIGHT", 0, 0)
-  cast:SetHeight(CAST_H)
-  cast:SetStatusBarTexture(BAR_TEXTURE)
-  cast:SetStatusBarColor(1, 0.7, 0)
-  local castBg = cast:CreateTexture(nil, "BACKGROUND")
-  castBg:SetAllPoints()
-  castBg:SetColorTexture(0, 0, 0, 0.6)
-  local castText = cast:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  castText:SetPoint("LEFT", CAST_H + 2, 0)
-  castText:SetPoint("RIGHT", -2, 0)
-  castText:SetJustifyH("LEFT")
-  castText:SetWordWrap(false)
-  local castIcon = cast:CreateTexture(nil, "OVERLAY")
-  castIcon:SetSize(CAST_H, CAST_H)
-  castIcon:SetPoint("LEFT", cast, "LEFT", 0, 0)
-  cast.text, cast.icon = castText, castIcon
-  cast:Hide()
-  row.cast = cast
-
   if ns.Platform.Supports.ScoreTotals then
     row.damage = ScoreColumn(c, WIDTH + SCORE_WIDTH, SCORE_WIDTH, 1, 0.75, 0.42)
     row.healing = ScoreColumn(c, SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67)
@@ -232,7 +210,7 @@ end
 
 -- kind: "enemies" | "allies"; title: header prefix.
 function ns.Panel_Create(kind, title)
-  local panel = { kind = kind, title = title, rows = {}, list = {}, sourceList = {}, sortHeaders = {}, secondHeaders = {}, db = NukeBoxDB[kind] }
+  local panel = { title = title, rows = {}, list = {}, sourceList = {}, sortHeaders = {}, secondHeaders = {}, db = NukeBoxDB[kind] }
   if panel.db.sortKey == "name" then
     panel.db.sortKey = "class"
     panel.db.sortDescending = false
@@ -318,9 +296,8 @@ local function IsCompact(panel)
   return #panel.list >= (NukeBoxDB.compactAt or 16)
 end
 
-local function RowHeight(panel, compact)
+local function RowHeight(compact)
   if compact then return ROW_H_COMPACT end
-  if panel.kind == "enemies" and NukeBoxDB.showCast then return ROW_H + CAST_H end
   return ROW_H
 end
 
@@ -332,7 +309,7 @@ local function ApplySecure(panel)
   panel.frame:SetWidth(columns * CELL_WIDTH + (columns - 1) * COLUMN_GAP)
   for _, button in ipairs(panel.secondHeaders) do button:SetShown(twoColumns == true) end
   local compact = IsCompact(panel)
-  local h = RowHeight(panel, compact)
+  local h = RowHeight(compact)
   local list = panel.list
   for i, row in ipairs(panel.rows) do
     local rec = list[i]
@@ -361,7 +338,7 @@ local function ApplyList(panel, list)
     if rec then
       rec.row = row
       row.content:Show()
-      ns.Row_SetCompact(row, compact, RowHeight(panel, compact))
+      ns.Row_SetCompact(row, compact, RowHeight(compact))
       ns.Row_Refresh(row)
     else
       row.content:Hide()

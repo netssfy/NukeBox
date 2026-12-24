@@ -5,7 +5,6 @@ local random = math.random
 local CLASSES = { "WARRIOR", "MAGE", "PRIEST", "DRUID", "SHAMAN", "HUNTER", "ROGUE", "WARLOCK", "PALADIN" }
 local FIRST = { "Aria", "Borin", "Cela", "Dorn", "Elia", "Fenn", "Gara", "Holt", "Iris", "Jory" }
 local LAST = { "Stone", "Vale", "Frost", "Ash", "Reed", "Thorn" }
-local SPELLS = { "Polymorph", "Fear", "Frostbolt", "Flash Heal", "Healing Wave", "Aimed Shot" }
 
 ns.testMode = false
 
@@ -43,15 +42,6 @@ function ns.TestMode_FillRow(row)
   row.health:SetValue(rec.unit and random(5, 100) or 100)
   row.pctText:SetText(row.compact and "" or (rec.unit and string.format("%d%%", random(5, 100)) or ""))
   row.raidIcon:Hide()
-  if not rec.isAlly and not row.compact and NukeBoxDB.showCast and rec.unit and random() > 0.6 then
-    row.cast:SetMinMaxValues(0, 1)
-    row.cast:SetValue(random())
-    row.cast.text:SetText(SPELLS[random(#SPELLS)])
-    row.cast.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-    row.cast:Show()
-  else
-    row.cast:Hide()
-  end
 end
 
 function ns.TestMode_Toggle(n)
