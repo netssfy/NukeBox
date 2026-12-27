@@ -119,9 +119,15 @@ function ns.Core_UpdatePanelVisibility()
   ns.Panel_SetShown(ns.allyPanel, shown and (not config or config.allies) and NukeBoxDB.allies.enabled)
 end
 
+local function ClearHealerMarks()
+  wipe(ns.enemyPanel.healerMarks)
+  wipe(ns.allyPanel.healerMarks)
+end
+
 local function Activate()
   if active then return end
   active = true
+  ClearHealerMarks()
   ns.testMode = false
   for _, e in ipairs(BG_EVENTS) do f:RegisterEvent(e) end
   local size = P.BattlegroundSize()
@@ -144,6 +150,7 @@ local function Deactivate()
   if ticker then ticker:Cancel() ticker = nil end
   ns.markersWanted = false
   ns.Markers_Disable()
+  ClearHealerMarks()
   ns.Roster_Reset()
   ns.Allies_Clear()
   ns.Panel_SetList(ns.enemyPanel, ns.enemyOrder)

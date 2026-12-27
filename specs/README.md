@@ -34,6 +34,9 @@
 | 0011 | [战场局势预测与战术报点](0011-bg-strategy.md) | `NukeBox/` | Implemented |
 
 | 0012 | [触发技能弧形提示](0012-spell-procs.md) | `NukeBox/` | Implemented |
+| 0013 | [战场手动治疗标记](0013-bg-healer-marks.md) | `NukeBox/` | Implemented |
+
+| 0014 | [战歌峡谷小屋增益刷新倒计时](0014-warsong-buff-timers.md) | `NukeBox/` | Implemented |
 
 ## 用户文档
 

@@ -13,7 +13,9 @@ local HEADER_PAD_X, HEADER_PAD_Y = 4, 2
 local SCORE_WIDTH = 46
 local RANK_WIDTH = 36
 local SCORE_END = WIDTH + (ns.Platform.Supports.ScoreTotals and 2 * SCORE_WIDTH or 0)
-local CELL_WIDTH = SCORE_END + (ns.Platform.Supports.ScoreRank and RANK_WIDTH or 0)
+local RANK_END = SCORE_END + (ns.Platform.Supports.ScoreRank and RANK_WIDTH or 0)
+local HEALER_WIDTH = 22
+local CELL_WIDTH = RANK_END + HEALER_WIDTH
 
 ns.panels = {}
 ns.pendingLayout = false
@@ -55,6 +57,37 @@ local function ScoreColumn(parent, rightEdge, width, r, g, b, caption)
     text:SetPoint("RIGHT", parent, "LEFT", x, 0)
   end
   return text
+end
+
+local function HealerMarkSlot(row)
+  if row.rec.test then return row.rec, "healerMarked" end
+  return row.panel.healerMarks, row.rec.key
+end
+
+function ns.Row_UpdateHealerMark(row)
+  local marks, key = HealerMarkSlot(row)
+  if marks[key] then
+    row.healerIcon:SetTextColor(0.35, 1, 0.55)
+  else
+    row.healerIcon:SetTextColor(0.6, 0.6, 0.6)
+  end
+end
+
+local function ShowHealerTooltip(button, row)
+  local rec = row.rec
+  if not rec then return end
+  GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+  local marks, key = HealerMarkSlot(row)
+  if marks[key] then
+    GameTooltip:SetText("取消治疗标记")
+    if not rec.test then
+      local side = row.panel.kind == "enemies" and "enemy" or "ally"
+      GameTooltip:AddLine(ns.Markers_IsVisible(side, rec.key) and "头顶标记可见" or "位置未知")
+    end
+  else
+    GameTooltip:SetText("标记为治疗")
+  end
+  GameTooltip:Show()
 end
 
 -- Row: secure button (click target) + non-secure `content` child holding every
@@ -128,8 +161,30 @@ local function CreateRow(panel, index)
     row.healing = ScoreColumn(c, SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67)
   end
   if ns.Platform.Supports.ScoreRank then
-    row.rank = ScoreColumn(c, CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1)
+    row.rank = ScoreColumn(c, RANK_END, RANK_WIDTH, 0.8, 0.85, 1)
   end
+
+  local healer = CreateFrame("Button", nil, c)
+  healer:SetPoint("TOPRIGHT")
+  healer:SetPoint("BOTTOMRIGHT")
+  healer:SetWidth(HEALER_WIDTH)
+  healer:RegisterForClicks("LeftButtonUp")
+  healer:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
+  local healerIcon = healer:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  healerIcon:SetPoint("CENTER")
+  healerIcon:SetText("+")
+  row.healerIcon = healerIcon
+  healer:SetScript("OnEnter", function(self) ShowHealerTooltip(self, row) end)
+  healer:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  healer:SetScript("OnClick", function(self)
+    local rec = row.rec
+    if not rec then return end
+    local marks, key = HealerMarkSlot(row)
+    marks[key] = not marks[key] or nil
+    ns.Row_UpdateHealerMark(row)
+    if not rec.test then ns.Markers_UpdateHealerMarks() end
+    ShowHealerTooltip(self, row)
+  end)
 
   row.border = AddBorder(c, 1, 0, 0, 0, 1)
   row.highlight = AddBorder(c, 2, 1, 0.82, 0, 1)
@@ -211,6 +266,8 @@ end
 -- kind: "enemies" | "allies"; title: header prefix.
 function ns.Panel_Create(kind, title)
   local panel = { title = title, rows = {}, list = {}, sourceList = {}, sortHeaders = {}, secondHeaders = {}, db = NukeBoxDB[kind] }
+  panel.kind = kind
+  panel.healerMarks = {}
   if panel.db.sortKey == "name" then
     panel.db.sortKey = "class"
     panel.db.sortDescending = false
@@ -277,8 +334,8 @@ function ns.Panel_Create(kind, title)
     SortHeader(panel, "healingValue", "治疗", secondOffset + SCORE_END, SCORE_WIDTH, 0.55, 1, 0.67, true)
   end
   if ns.Platform.Supports.ScoreRank then
-    SortHeader(panel, "rankValue", "军阶", CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1)
-    SortHeader(panel, "rankValue", "军阶", secondOffset + CELL_WIDTH, RANK_WIDTH, 0.8, 0.85, 1, true)
+    SortHeader(panel, "rankValue", "军阶", RANK_END, RANK_WIDTH, 0.8, 0.85, 1)
+    SortHeader(panel, "rankValue", "军阶", secondOffset + RANK_END, RANK_WIDTH, 0.8, 0.85, 1, true)
   end
 
   ApplyPresentation(panel)

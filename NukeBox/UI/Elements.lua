@@ -99,6 +99,7 @@ function ns.Row_Refresh(row)
   local rec = row.rec
   if not rec then return end
   SetClassVisuals(row, rec)
+  ns.Row_UpdateHealerMark(row)
   row.nameText:SetText(rec.name)
   ns.Row_UpdateScore(row)
   if rec.test then

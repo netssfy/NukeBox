@@ -38,6 +38,10 @@ P.GraveyardRangeEvents = {
 P.Supports.ObjectiveTimers = C_AreaPoiInfo and C_AreaPoiInfo.GetAreaPOIForMap
   and C_AreaPoiInfo.GetAreaPOIInfo and C_AreaPoiInfo.GetAreaPOISecondsLeft and true or false
 P.ObjectiveUpdateEvent = "AREA_POIS_UPDATED"
+if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID and C_Map
+  and C_Map.GetPlayerMapPosition and C_Map.GetWorldPosFromMapPos then
+  P.WarsongBuffEvent = "UNIT_AURA"
+end
 P.NameplateCVars = { enemies = "nameplateShowEnemies", allies = "nameplateShowFriendlyPlayers" }
 -- arena1 = Horde-team carrier, arena2 = Alliance-team carrier (BGEFixed ObjectiveAndRespawn.lua 212-213).
 P.CarrierUnits = { "arena1", "arena2" }
@@ -900,6 +904,39 @@ local function MapCoordinates(position)
   if type(x) == "number" and type(y) == "number"
     and x >= 0 and x <= 1 and y >= 0 and y <= 1 and (x ~= 0 or y ~= 0) then
     return x, y
+  end
+end
+
+-- Classic placement, pending validation on the Forever map.
+local WARSONG_BUFFS = {
+  restoration = { spell = 23493, alliance = { 1317.506, 1550.851 }, horde = { 1110.451, 1353.656 } },
+  berserking = { spell = 23505, alliance = { 1320.09, 1378.79 }, horde = { 1139.688, 1560.288 } },
+}
+
+function P.ReadWarsongBuffPickup(battleground, kind, now)
+  if not P.WarsongBuffEvent or battleground.key ~= "warsong" then return end
+  local buff = WARSONG_BUFFS[kind]
+  if not buff then return end
+  local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, buff.spell)
+  if not ok then return end
+  aura = plain(aura)
+  if not aura or plain(aura.spellId) ~= buff.spell then return end
+  local duration, expires = plain(aura.duration), plain(aura.expirationTime)
+  if type(duration) ~= "number" or duration <= 0 or type(expires) ~= "number" then return end
+  local started = expires - duration
+  if expires <= now or started < now - 2 or started > now then return end
+
+  local position = plain(C_Map.GetPlayerMapPosition(battleground.map, "player"))
+  if not MapCoordinates(position) then return end
+  local instance, world = C_Map.GetWorldPosFromMapPos(battleground.map, position)
+  world = plain(world)
+  if plain(instance) ~= battleground.instance or not world then return end
+  local x, y = world:GetXY()
+  x, y = plain(x), plain(y)
+  if type(x) ~= "number" or type(y) ~= "number" then return end
+  for _, side in ipairs({ "alliance", "horde" }) do
+    local point = buff[side]
+    if (x - point[1]) ^ 2 + (y - point[2]) ^ 2 <= 25 ^ 2 then return side, started end
   end
 end
 

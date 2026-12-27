@@ -11,6 +11,12 @@ local GROUP_LABELS = {
   neutralGraveyard = "中立 · 墓地",
 }
 local GROUP_ORDER = { hordeGraveyard = 1, hordeTower = 2, allianceGraveyard = 3, allianceTower = 4, neutralGraveyard = 5 }
+local WARSONG_HUTS = {
+  { side = "alliance", kind = "restoration", name = "联盟侧恢复屋", seconds = 20 },
+  { side = "alliance", kind = "berserking", name = "联盟侧狂暴屋", seconds = 120 },
+  { side = "horde", kind = "restoration", name = "部落侧恢复屋", seconds = 20 },
+  { side = "horde", kind = "berserking", name = "部落侧狂暴屋", seconds = 120 },
+}
 
 local function ByDeadline(a, b)
   if a.group ~= b.group then
@@ -228,8 +234,10 @@ function ns.ObjectiveTimers_Init(anchor)
   local pendingRestore = NukeBoxDB.objectiveTimers.resume
   local enteredWorld = false
   local strategy = ns.BGStrategy_Create()
+  local hutDeadlines, lastPickup = {}, {}
+  local Refresh
 
-  local function DisplayRow(index, name, time, entry, message)
+  local function DisplayRow(index, name, time, entry, message, hut)
     local row = rows[index] or CreateRow(frame, index)
     rows[index] = row
     row.entry = entry
@@ -240,8 +248,25 @@ function ns.ObjectiveTimers_Init(anchor)
       row.name:SetTextColor(1, 0.82, 0)
     end
     row.time:SetText(time)
-    local hasButton = entry ~= nil or message ~= nil
-    row.announce:SetShown(hasButton)
+    local canAnnounce = entry ~= nil or message ~= nil
+    local hasButton = canAnnounce or hut ~= nil
+    row.announce:SetShown(canAnnounce)
+    if hut and not row.pickup then
+      local pickup = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+      pickup:SetAllPoints(row.announce)
+      pickup:SetText("已拾取")
+      pickup:SetScript("OnClick", function(self)
+        if not currentBattleground or currentBattleground.key ~= "warsong"
+          or P.GetObjectiveBattleground() ~= currentBattleground then return end
+        hutDeadlines[self.hut] = GetTime() + self.hut.seconds
+        Refresh()
+      end)
+      row.pickup = pickup
+    end
+    if row.pickup then
+      row.pickup.hut = hut
+      row.pickup:SetShown(hut ~= nil)
+    end
     row.name:ClearAllPoints()
     row.name:SetPoint("LEFT")
     if time ~= "" then
@@ -260,13 +285,23 @@ function ns.ObjectiveTimers_Init(anchor)
     row:Show()
   end
 
-  local function Refresh()
+  Refresh = function()
     local battleground = P.GetObjectiveBattleground()
     if battleground ~= currentBattleground then
       currentBattleground = battleground
+      bg:SetColorTexture(0.04, 0.05, 0.07, battleground and battleground.key == "warsong" and 1 or 0.85)
       keypad:Hide()
       keypad:Reset()
       wipe(state)
+      wipe(hutDeadlines)
+      wipe(lastPickup)
+      if P.WarsongBuffEvent then
+        if battleground and battleground.key == "warsong" then
+          frame:RegisterUnitEvent(P.WarsongBuffEvent, "player")
+        else
+          frame:UnregisterEvent(P.WarsongBuffEvent)
+        end
+      end
       strategy = ns.BGStrategy_Create()
       if battleground then heading:SetText(battleground.title) end
     end
@@ -329,26 +364,30 @@ function ns.ObjectiveTimers_Init(anchor)
     local resourceMap = battleground.key == "arathi" or battleground.key == "darkspear"
 
     if battleground.key == "warsong" then
-      for _, flag in ipairs({ "我方旗帜", "敌方旗帜" }) do
+      for _, hut in ipairs(WARSONG_HUTS) do
+        local deadline = hutDeadlines[hut]
+        local time = "未知"
+        if deadline then
+          time = deadline > now and FormatTime({ deadline = deadline, estimated = true }, now) or "预计可用"
+        end
+        count = count + 1
+        DisplayRow(count, hut.name, time, nil, nil, hut)
+      end
+      for _, side in ipairs({
+        { name = "我方旗手", color = { 0.45, 1, 0.62 } },
+        { name = "敌方旗手", color = { 1, 0.55, 0.55 } },
+      }) do
         for _, route in ipairs({ "墓地", "中路", "斜坡" }) do
           count = count + 1
-          local message = flag .. "从" .. route .. "出来了！"
+          local message = side.name .. "从" .. route .. "出来了！"
           DisplayRow(count, message, "", nil, message)
-          if flag == "我方旗帜" then
-            rows[count].name:SetTextColor(0.3, 1, 0.4)
-          else
-            rows[count].name:SetTextColor(1, 0.35, 0.35)
-          end
+          rows[count].name:SetTextColor(unpack(side.color))
         end
         for floor = 1, 3 do
           count = count + 1
-          local message = flag .. "在" .. floor .. "楼！"
+          local message = side.name .. "在" .. floor .. "楼！"
           DisplayRow(count, message, "", nil, message)
-          if flag == "我方旗帜" then
-            rows[count].name:SetTextColor(0.3, 1, 0.4)
-          else
-            rows[count].name:SetTextColor(1, 0.35, 0.35)
-          end
+          rows[count].name:SetTextColor(unpack(side.color))
         end
       end
     elseif resourceMap then
@@ -431,6 +470,26 @@ function ns.ObjectiveTimers_Init(anchor)
   frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_ENTERING_WORLD" then enteredWorld = true end
     if not enteredWorld then return end
+    if event == P.WarsongBuffEvent then
+      if not currentBattleground or currentBattleground.key ~= "warsong"
+        or P.GetObjectiveBattleground() ~= currentBattleground then return end
+      local now = GetTime()
+      local changed = false
+      for _, kind in ipairs({ "restoration", "berserking" }) do
+        local side, started = P.ReadWarsongBuffPickup(currentBattleground, kind, now)
+        if side and (not lastPickup[kind] or started > lastPickup[kind] + 0.1) then
+          lastPickup[kind] = started
+          for _, hut in ipairs(WARSONG_HUTS) do
+            if hut.kind == kind and hut.side == side then
+              hutDeadlines[hut] = math.max(hutDeadlines[hut] or 0, started + hut.seconds)
+              changed = true
+              break
+            end
+          end
+        end
+      end
+      if not changed then return end
+    end
     Refresh()
     if not ticker and currentBattleground then
       ticker = C_Timer.NewTicker(1, Refresh)

@@ -47,6 +47,8 @@ local addonName, ns = ...
 --   OpenQueueInviteConfirmation(slot, name) show the matching native confirmation for user input
 --   Supports.ObjectiveTimers   native objective POI data is available
 --   ObjectiveUpdateEvent       map POIs changed
+--   WarsongBuffEvent            optional player unit event for a new hut buff
+--   ReadWarsongBuffPickup(bg, kind, now) plain side ("alliance"/"horde") and pickup time, or nil
 --   GetObjectiveBattleground() stable descriptor with title and optional fallback duration, or nil
 --   ReadResourceScores(bg)     plain alliance, horde, maximum or nil
 --   ResourcePlayerSide()       plain 1 alliance / 2 horde or nil
