@@ -263,13 +263,14 @@ function P.CreateSpellProcAlert()
   return frame
 end
 
-function P.SetSpellProcAlert(frame, shown, opacity, preview)
+function P.SetSpellProcAlert(frame, shown, opacity, preview, color)
   frame:SetAlpha(opacity / 100)
   frame:SetFrameStrata(preview and "TOOLTIP" or "HIGH")
-  if frame.procShown == shown then return end
-  frame.procShown = shown
+  if frame.procShown == shown and (not shown or frame.procColor == color) then return end
+  frame.procShown, frame.procColor = shown, color
   if shown then
-    frame:ShowAllOverlays(PROC_OVERLAY_ID, PROC_TEXTURE, Enum.ScreenLocationType.LeftRight, 1, 255, 115, 42)
+    frame:ShowAllOverlays(PROC_OVERLAY_ID, PROC_TEXTURE, Enum.ScreenLocationType.LeftRight, 1,
+      color[1] * 255, color[2] * 255, color[3] * 255)
   else
     frame:HideOverlays(PROC_OVERLAY_ID)
   end

@@ -19,7 +19,7 @@ local addonName, ns = ...
 --   DiscoverSpellProc(event, ...) plain learned spell ID or nil from native activation
 --   IsSpellProcActive(entry)   plain bool; false when unknown or shown natively
 --   CreateSpellProcAlert()     separate native-style overlay container
---   SetSpellProcAlert(frame, shown, opacity, preview) updates the container (opacity in percent)
+--   SetSpellProcAlert(frame, shown, opacity, preview, color) updates the container (percent opacity, normalized RGB)
 --   Supports.BattlefieldMap    client provides a native battlefield map
 --   Supports.ScoreTotals       scoreboard damage and healing columns are available
 --   Supports.ScoreRank         scoreboard PvP rank column is available
