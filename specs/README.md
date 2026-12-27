@@ -42,7 +42,7 @@
 
 仓库根目录的 [README](../README.md) 汇总当前 Forever 版本的用户可用功能、配置入口、命令和验证步骤。功能变更后按对应 spec、`NukeBox.toc` 加载模块、配置页和命令帮助核对 README；已退役的功能只保留在规格索引中。仍需进游戏检查的行为以各功能 spec 的验证说明为准。
 
-README 的界面预览暂用 `docs/images/nukebox-preview.png`。确认相对路径能加载图片，拿到实机截图后可直接替换同名 PNG。
+README 在各功能说明下展示独立的预览占位图。图片都放在 `docs/images/previews/`，每张图下方标明对应文件路径。拿到实机截图后直接替换对应的同名 PNG，README 会沿用原链接。
 
 ## 平台文档
 

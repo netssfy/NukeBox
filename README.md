@@ -2,9 +2,11 @@
 
 NukeBox 是《魔兽世界》的战场 PvP 插件，当前支持 **WoW Forever 1.60.x（Interface 16001）**，覆盖战歌峡谷、阿拉希盆地、黑矛群岛和奥特兰克山谷。个人冷却队列也可在战场外使用。
 
-![NukeBox 界面预览占位图](docs/images/nukebox-preview.png)
+![NukeBox Logo](docs/images/nukebox-logo.png)
 
 ## 功能
+
+每张占位图下方都标有截图替换路径。把实机截图保存为对应的同名 PNG，文档就会显示新图。
 
 ### 敌方与己方名单
 
@@ -14,9 +16,21 @@ NukeBox 是《魔兽世界》的战场 PvP 插件，当前支持 **WoW Forever 1
 - 点击敌方或己方名单每行最右侧的「+」手动标记治疗，亮绿色表示已标记，再点一次取消。标记持续到离场或重载。能匹配到可见姓名板时，头顶持续显示绿框白十字徽记，关闭职业图标后也会显示。
 - 两块面板可独立调整缩放和不透明度。达到设定人数后使用紧凑布局（默认 16 人），奥山可切换双列。
 
+![敌方与己方名单预览占位图](docs/images/previews/enemy-and-ally-rosters.png)
+
+截图替换路径：`docs/images/previews/enemy-and-ally-rosters.png`
+
+![手动治疗标记预览占位图](docs/images/previews/healer-marks.png)
+
+截图替换路径：`docs/images/previews/healer-marks.png`
+
 ### 姓名板职业标记
 
 在可见的玩家姓名板上显示职业图标，用边框区分阵营并放大当前目标的图标。可以分别控制阵营显示，调整大小、垂直偏移、不透明度、边框颜色和目标缩放。友方标记取决于客户端是否支持友方姓名板。开启自动管理后，进战场时开启所需姓名板，离场时恢复原设置。
+
+![姓名板职业标记预览占位图](docs/images/previews/nameplate-class-markers.png)
+
+截图替换路径：`docs/images/previews/nameplate-class-markers.png`
 
 ### 个人冷却队列与语音
 
@@ -24,19 +38,35 @@ NukeBox 是《魔兽世界》的战场 PvP 插件，当前支持 **WoW Forever 1
 - 客户端支持编辑时，可脱战选择技能或物品图标并移动分组，或移回「未追踪」。可以拖动整个队列、调节背景不透明度，并独立移动和预览就绪图标、调整提示时长。短时间内多个项目恢复时合并提示。
 - 可开启客户端语音播报，调整速度、测试语音，并为每个已追踪项目单独开关。就绪时播报项目名称；尝试使用仍在冷却的技能且客户端能确认状态时，对应图标闪烁，并可播报剩余时间或「冷却中」。语音依赖客户端支持和游戏的「对话音效」设置。
 
+![个人冷却队列与语音预览占位图](docs/images/previews/personal-cooldowns.png)
+
+截图替换路径：`docs/images/previews/personal-cooldowns.png`
+
 ### 触发技能弧形提示
 
 在「触发技能」页查看当前职业已识别的条件技能和触发增益。点击图标开关补充提示，右键预览。启用的技能触发时可在屏幕中央两侧看到弧线及技能图标；已有游戏原生警报时避免重复显示。原生和补充警报共用设置页中的不透明度，设为 0% 可隐藏两者。
 
+![触发技能弧形提示预览占位图](docs/images/previews/spell-proc-alerts.png)
+
+截图替换路径：`docs/images/previews/spell-proc-alerts.png`
+
 ### 战场入场邀请
 
 收到入场邀请后，屏幕上方显示战场名称、剩余时间和进度条。多个邀请按到期先后排列，剩余 30 秒和 10 秒时依次变橙、变红。「进入」「离开」可唤起对应的游戏确认窗口，由玩家在原生窗口完成操作。可在「其他」页开关倒计时、解锁并拖动位置。
+
+![战场入场邀请预览占位图](docs/images/previews/battleground-invite.png)
+
+截图替换路径：`docs/images/previews/battleground-invite.png`
 
 ### 墓地复活倒计时
 
 面板按墓地分别显示下一波复活。释放灵魂后读取当前墓地的系统计时；完成采样后按 30 秒循环估算，标为「约」。允许插件通信时，也能接收本场队友的采样。尚无数据的墓地显示「未知」。无法自动识别当前墓地时，可使用「校准」将本次采样归入对应墓地。数据足够时，高亮「当前」或「预计」复活墓地。
 
 面板默认跟随控制条，可在「其他」页解锁后拖到独立位置，也可通过控制条的「墓地」按钮开关。
+
+![墓地复活倒计时预览占位图](docs/images/previews/graveyard-respawn.png)
+
+截图替换路径：`docs/images/previews/graveyard-respawn.png`
 
 ### 据点争夺、局势预测与战术报点
 
@@ -50,6 +80,30 @@ NukeBox 是《魔兽世界》的战场 PvP 插件，当前支持 **WoW Forever 1
 争夺面板可拖动标题并保存位置。计时旁的 `~` 表示估算，`—` 表示剩余时间不可用。资源预测随当前占领和收入更新，数据不足时显示未知或等待采样。
 
 脱战后，点击可用行的「发送」按钮可将据点状态、预测、战术提示或墓地复活时间发到战场频道（`/bg`）。支持快捷发送的行也可用 Alt 或 Shift 加左键。战斗中面板继续刷新，发送暂时停用；未知或已结束的计时无法发送。
+
+#### 战歌峡谷预览
+
+![战歌峡谷预览占位图](docs/images/previews/warsong-tactics.png)
+
+截图替换路径：`docs/images/previews/warsong-tactics.png`
+
+#### 阿拉希盆地预览
+
+![阿拉希盆地预览占位图](docs/images/previews/arathi-tactics.png)
+
+截图替换路径：`docs/images/previews/arathi-tactics.png`
+
+#### 黑矛群岛预览
+
+![黑矛群岛预览占位图](docs/images/previews/darkspear-tactics.png)
+
+截图替换路径：`docs/images/previews/darkspear-tactics.png`
+
+#### 奥特兰克山谷预览
+
+![奥特兰克山谷预览占位图](docs/images/previews/alterac-objectives.png)
+
+截图替换路径：`docs/images/previews/alterac-objectives.png`
 
 ## 安装
 
@@ -90,6 +144,10 @@ ln -s "$PWD/NukeBox" "<WoW>/_forever_/Interface/AddOns/NukeBox"
 各战场子页可单独配置敌我名单和该地图的争夺或战术面板，与对应的全局开关同时生效。解锁名单后可拖动表头。战斗中的受保护布局和姓名板管理改动会在脱战后应用。
 
 复选框点击即保存。输入框按回车或点击各自的「确定」保存，失焦保留草稿，按 Esc 取消修改。
+
+![游戏内配置与快捷控制条预览占位图](docs/images/previews/settings-and-controls.png)
+
+截图替换路径：`docs/images/previews/settings-and-controls.png`
 
 ## 命令
 
