@@ -55,7 +55,7 @@ local function Check(page, label, getDB, key, apply)
   page.y = page.y - 32
 end
 
-local function Input(page, label, hint, getDB, key, apply, formatValue, parseValue, getScope)
+local function Input(page, label, hint, getDB, key, apply, formatValue, parseValue)
   Label(page, "GameFontHighlight", label, 20, page.y - 5)
   local input = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
   input:SetSize(90, 24)
@@ -70,24 +70,14 @@ local function Input(page, label, hint, getDB, key, apply, formatValue, parseVal
   confirmButton:SetEnabled(false)
   Label(page, "GameFontDisable", hint, 360, page.y - 5)
 
-  local drafts = {}
-  local scope
+  local editing = false
   local function Refresh()
-    local selected = true
-    if getScope then selected = getScope() or false end
-    if selected ~= scope then
-      input:ClearFocus()
-      scope = selected
-      input:SetText(drafts[scope] or formatValue(getDB()[key]))
-    elseif drafts[scope] == nil then
-      input:SetText(formatValue(getDB()[key]))
-    end
-    input:SetEnabled(scope ~= false)
-    confirmButton:SetEnabled(drafts[scope] ~= nil)
+    if not editing then input:SetText(formatValue(getDB()[key])) end
+    confirmButton:SetEnabled(editing)
   end
 
   local function Save()
-    if drafts[scope] == nil then return end
+    if not editing then return end
     local value = parseValue(input:GetText())
     if value == nil then
       ns.Print(label .. "，请输入 " .. hint)
@@ -96,7 +86,7 @@ local function Input(page, label, hint, getDB, key, apply, formatValue, parseVal
       return
     end
 
-    drafts[scope] = nil
+    editing = false
     local db = getDB()
     local changed = formatValue(value) ~= formatValue(db[key])
     if changed then db[key] = value end
@@ -108,18 +98,18 @@ local function Input(page, label, hint, getDB, key, apply, formatValue, parseVal
 
   page.refresh[#page.refresh + 1] = Refresh
   input:SetScript("OnEditFocusGained", function(self)
-    drafts[scope] = self:GetText()
+    editing = true
     confirmButton:SetEnabled(true)
     self:HighlightText()
   end)
-  input:SetScript("OnTextChanged", function(self, userInput)
+  input:SetScript("OnTextChanged", function(_, userInput)
     if userInput then
-      drafts[scope] = self:GetText()
+      editing = true
       confirmButton:SetEnabled(true)
     end
   end)
   input:SetScript("OnEscapePressed", function(self)
-    drafts[scope] = nil
+    editing = false
     self:ClearFocus()
     Refresh()
   end)
@@ -136,14 +126,14 @@ local function Number(page, label, getDB, key, apply, min, max, integer)
     end)
 end
 
-local function Color(page, label, key, getDB, apply, getScope)
+local function Color(page, label, key, getDB, apply)
   Input(page, label, "#RRGGBB", getDB, key, apply, function(rgb)
     return string.format("#%02X%02X%02X",
       math.floor(rgb[1] * 255 + 0.5), math.floor(rgb[2] * 255 + 0.5), math.floor(rgb[3] * 255 + 0.5))
   end, function(text)
     local r, g, b = text:match("^%s*#?(%x%x)(%x%x)(%x%x)%s*$")
     if r then return { tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255 } end
-  end, getScope)
+  end)
 end
 
 function ns.Options_Refresh()
@@ -461,6 +451,65 @@ local function CreateKeyCooldownsPage()
   Settings.RegisterCanvasLayoutSubcategory(category, page.optionsRoot or page, "关键技能")
 end
 
+local function CreateSpellProcPalette(page, getEntry)
+  local colors = {
+    { "红橙（默认）", 255, 115, 42 },
+    { "红色", 255, 72, 82 },
+    { "金色", 255, 205, 64 },
+    { "绿色", 72, 224, 115 },
+    { "青色", 63, 222, 218 },
+    { "蓝色", 83, 153, 255 },
+    { "紫色", 178, 112, 255 },
+    { "粉色", 255, 124, 200 },
+    { "白色", 255, 255, 255 },
+  }
+  local title = Label(page, "GameFontNormal", "", 20, page.y - 4)
+  local buttons = {}
+  for index, preset in ipairs(colors) do
+    local name, r, g, b = unpack(preset)
+    local color = { r / 255, g / 255, b / 255 }
+    local button = CreateFrame("Button", nil, page)
+    button:SetSize(24, 24)
+    button:SetPoint("TOPLEFT", 20 + (index - 1) * 31, page.y - 24)
+    local fill = button:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 3, -3)
+    fill:SetPoint("BOTTOMRIGHT", -3, 3)
+    fill:SetColorTexture(color[1], color[2], color[3], 1)
+    button.border = ns.AddBorder(button, 2, 0.35, 0.38, 0.43, 1)
+    button:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2", "ADD")
+    button.color = color
+    button:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetText(name)
+      GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    button:SetScript("OnClick", function()
+      local entry = getEntry()
+      if not entry then return end
+      ns.SpellProcs_SetColor(entry, color)
+      ns.Options_Refresh()
+    end)
+    buttons[index] = button
+  end
+  page.refresh[#page.refresh + 1] = function()
+    local entry = getEntry()
+    title:SetText(entry and ("提示颜色 · " .. entry.name) or "提示颜色")
+    local current = ns.SpellProcs_GetColor(entry)
+    for _, button in ipairs(buttons) do
+      local color = button.color
+      local selected = entry and current[1] == color[1] and current[2] == color[2] and current[3] == color[3]
+      if selected then
+        ns.SetBorderColor(button.border, 1, 1, 1, 1)
+      else
+        ns.SetBorderColor(button.border, 0.35, 0.38, 0.43, 1)
+      end
+      button:SetEnabled(entry ~= nil)
+    end
+  end
+  page.y = page.y - 58
+end
+
 local function CreateSpellProcsPage()
   local P = ns.Platform
   local config = { opacity = P.GetSpellProcOpacity() }
@@ -479,8 +528,6 @@ local function CreateSpellProcsPage()
   Number(page, "法术警报不透明度 (%)", DB, "opacity", Apply, 0, 100, true)
   if P.Supports.SpellProcAlerts then
     local colorEntry, colorID
-    local colorTitle = Label(page, "GameFontNormal", "", 20, page.y - 5)
-    page.y = page.y - 24
     page.refresh[#page.refresh + 1] = function()
       local entries = ns.SpellProcs_GetEntries()[1]
       colorEntry = entries[1]
@@ -490,13 +537,8 @@ local function CreateSpellProcsPage()
           break
         end
       end
-      config.color = ns.SpellProcs_GetColor(colorEntry)
-      colorTitle:SetText(colorEntry and ("提示颜色 · " .. colorEntry.name) or "提示颜色")
     end
-    Color(page, "弧线颜色", "color", DB, function()
-      if colorEntry then ns.SpellProcs_SetColor(colorEntry, config.color) end
-      ns.Options_Refresh()
-    end, function() return colorEntry and colorEntry.id end)
+    CreateSpellProcPalette(page, function() return colorEntry end)
     local preview = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
     preview:SetSize(120, 25)
     preview:SetPoint("TOPLEFT", 20, page.y)
@@ -505,7 +547,7 @@ local function CreateSpellProcsPage()
     page.y = page.y - 20
     CreateCooldownEntryPicker(page, {
       title = "当前职业触发技能",
-      hint = "左键开关，右键预览，点击图标右下角色块选色。",
+      hint = "左键开关，右键预览。点图标色块选技能，再在上方选色。",
       groups = { "技能与触发增益" },
       emptyText = "当前职业暂无已识别的触发技能。",
       readLayout = ns.SpellProcs_GetEntries,
