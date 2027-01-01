@@ -27,6 +27,8 @@ local DEFAULTS = {
     enabled = true,
     showEnemies = true,
     showAllies = true,
+    healingView = false,
+    healingSpellID = 0,
     size = 32,
     offsetY = 8,
     alpha = 1.0,
@@ -37,6 +39,10 @@ local DEFAULTS = {
     savedCVars = nil,
   },
 }
+
+function ns.GetSettingDefault(key, section)
+  return (section and DEFAULTS[section] or DEFAULTS)[key]
+end
 
 local function FillDefaults(dst, src)
   for k, v in pairs(src) do
@@ -284,6 +290,10 @@ f:RegisterEvent("PLAYER_ENTERING_WORLD")
 f:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 f:RegisterEvent("PLAYER_REGEN_ENABLED")
 f:RegisterEvent("PLAYER_TARGET_CHANGED")
+if P.TargetAuraEvent then
+  handlers[P.TargetAuraEvent] = ns.Markers_OnTargetAurasChanged
+  f:RegisterUnitEvent(P.TargetAuraEvent, "target")
+end
 
 -- Slash commands ------------------------------------------------------------
 

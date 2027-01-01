@@ -9,6 +9,8 @@ local UnitExists = UnitExists
 -- never modified; no OnUpdate.
 local byPlate = {}  -- plate -> marker (pool, reused)
 local byUnit = {}   -- nameplateN -> marker
+local healingMarkers = {} -- visible markers with a healing view
+local healingTicker
 ns.markersActive = false
 
 local function db() return NukeBoxDB.markers end
@@ -79,6 +81,103 @@ local function ApplyTargetScale(m)
   m:SetScale(isTarget and db().targetScale or 1)
 end
 
+local function CreateAuraRow(parent, y, r, g, b)
+  local icons = {}
+  for i = 1, 4 do
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetSize(17, 17)
+    frame:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", (i - 1) * 20, y)
+    local border = frame:CreateTexture(nil, "BACKGROUND")
+    border:SetAllPoints()
+    border:SetColorTexture(r, g, b, 1)
+    frame.icon = frame:CreateTexture(nil, "ARTWORK")
+    frame.icon:SetPoint("TOPLEFT", 1, -1)
+    frame.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+    frame:Hide()
+    icons[i] = frame
+  end
+  return icons
+end
+
+local function CreateHealingView(class)
+  local bar = CreateFrame("StatusBar", nil, class)
+  bar:SetPoint("LEFT", class, "RIGHT", 5, 0)
+  bar:SetSize(84, 10)
+  bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  local background = bar:CreateTexture(nil, "BACKGROUND")
+  background:SetAllPoints()
+  background:SetColorTexture(0, 0, 0, 0.8)
+  bar.range = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  bar.range:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -2)
+  if P.TargetAuraEvent then
+    bar.buffs = CreateAuraRow(bar, 3, 0.25, 0.75, 0.35)
+    bar.debuffs = CreateAuraRow(bar, 23, 0.85, 0.25, 0.25)
+  end
+  return bar
+end
+
+local function UpdateAuraRow(row, isTarget, harmful)
+  for i, frame in ipairs(row) do
+    local icon = isTarget and P.ReadTargetAuraIcon(i, harmful)
+    if icon then frame.icon:SetTexture(icon) end
+    frame:SetShown(not not icon)
+  end
+end
+
+local function UpdateHealingAuras(m)
+  local bar = m.healingBar
+  if not bar.buffs then return end
+  local isTarget = m.key ~= nil and m.key == ns.targetKey
+  UpdateAuraRow(bar.buffs, isTarget, false)
+  UpdateAuraRow(bar.debuffs, isTarget, true)
+end
+
+function ns.Markers_OnTargetAurasChanged()
+  for m in pairs(healingMarkers) do UpdateHealingAuras(m) end
+end
+
+local function UpdateHealingView(m)
+  local bar = m.healingBar
+  P.SetHealth(bar, m.unit)
+  local spellID = db().healingSpellID
+  local checkRange = P.Supports.HealingSpellRange and spellID > 0
+  local inRange
+  if checkRange then inRange = P.HealingSpellInRange(spellID, m.unit) end
+  local outOfRange = inRange == false
+  m.icon:SetDesaturated(outOfRange)
+  if outOfRange then
+    bar:SetStatusBarColor(0.55, 0.55, 0.55)
+    bar.range:SetText("超出射程")
+  else
+    bar:SetStatusBarColor(0.2, 0.85, 0.35)
+    bar.range:SetText(inRange and "射程内" or "射程未知")
+  end
+  bar.range:SetShown(checkRange == true)
+end
+
+local function RefreshHealingViews()
+  for m in pairs(healingMarkers) do
+    if UnitExists(m.unit) then UpdateHealingView(m) end
+  end
+end
+
+local function Hide(unit)
+  local m = byUnit[unit]
+  if not m then return end
+  byUnit[unit] = nil
+  if healingMarkers[m] then
+    healingMarkers[m] = nil
+    m.healingBar:Hide()
+    m.icon:SetDesaturated(false)
+    if not next(healingMarkers) then
+      healingTicker:Cancel()
+      healingTicker = nil
+    end
+  end
+  m.key, m.side, m.unit = nil, nil, nil
+  m:Hide()
+end
+
 function ns.Markers_IsVisible(side, key)
   for _, m in pairs(byUnit) do
     if m.side == side and m.key == key and m.healerIcon:IsVisible() then return true end
@@ -92,9 +191,10 @@ local function Show(unit, plate, classToken, side, key, marked)
     m = CreateMarker(plate)
     byPlate[plate] = m
   end
-  if m.unit and m.unit ~= unit then byUnit[m.unit] = nil end
-  Layout(m, plate)
+  if m.unit and m.unit ~= unit then Hide(m.unit) end
   local classShown = classToken ~= nil and P.ClassIcon(classToken, m.icon)
+  local healing = side == "ally" and classShown and db().healingView
+  Layout(m, plate)
   m.class:SetShown(classShown)
   if classShown then
     local c = side == "enemy" and db().enemyColor or db().allyColor
@@ -109,15 +209,15 @@ local function Show(unit, plate, classToken, side, key, marked)
   m.unit = unit
   byUnit[unit] = m
   ApplyTargetScale(m)
+  if healing then
+    if not m.healingBar then m.healingBar = CreateHealingView(m.class) end
+    UpdateHealingView(m)
+    UpdateHealingAuras(m)
+    m.healingBar:Show()
+    healingMarkers[m] = true
+    if not healingTicker then healingTicker = C_Timer.NewTicker(0.2, RefreshHealingViews) end
+  end
   m:SetShown(classShown or marked)
-end
-
-local function Hide(unit)
-  local m = byUnit[unit]
-  if not m then return end
-  byUnit[unit] = nil
-  m.key, m.side, m.unit = nil, nil, nil
-  m:Hide()
 end
 
 -- Returns true when resolved (shown or deliberately skipped).
@@ -174,6 +274,7 @@ end
 
 function ns.Markers_OnTargetChanged()
   for _, m in pairs(byUnit) do ApplyTargetScale(m) end
+  ns.Markers_OnTargetAurasChanged()
 end
 
 function ns.Markers_UpdateHealerMarks()

@@ -26,6 +26,7 @@ P.client = "forever"
 P.Supports.CarrierUnits = true
 P.Supports.HealthPercentText = UnitHealthPercent ~= nil and CurveConstants ~= nil and CurveConstants.ScaleTo100 ~= nil
 P.Supports.FriendlyNameplates = true -- flipped to false at runtime by Markers
+P.Supports.HealingSpellRange = C_Spell ~= nil and type(C_Spell.IsSpellInRange) == "function"
 P.Supports.BattlefieldMap = type(BattlefieldMap_ToggleUI) == "function"
 P.Supports.ScoreTotals = C_PvP ~= nil and C_PvP.GetScoreInfo ~= nil
 P.Supports.ScoreRank = P.Supports.ScoreTotals
@@ -61,6 +62,11 @@ function P.GetSpellProcOpacity()
   if not C_CVar.GetCVarBool(SPELL_ALERT_ENABLED) then return 0 end
   local opacity = tonumber(C_CVar.GetCVar(SPELL_ALERT_OPACITY)) or 0
   return math.floor(opacity * 100 + 0.5)
+end
+
+function P.GetDefaultSpellProcOpacity()
+  local default = C_CVar.GetCVarDefault and tonumber(C_CVar.GetCVarDefault(SPELL_ALERT_OPACITY))
+  return math.floor((default or 1) * 100 + 0.5)
 end
 
 function P.SetSpellProcOpacity(value)
@@ -1505,6 +1511,26 @@ function P.ClassColor(token)
   local c = type(token) == "string" and C_ClassColor.GetClassColor(token)
   if c then return c.r, c.g, c.b end
   return 0.5, 0.5, 0.5
+end
+
+if C_UnitAuras and type(C_UnitAuras.GetAuraDataByIndex) == "function" then
+  P.TargetAuraEvent = "UNIT_AURA"
+
+  function P.ReadTargetAuraIcon(index, harmful)
+    local filter = harmful and "HARMFUL" or "HELPFUL"
+    local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", index, filter)
+    if not ok then return nil end
+    aura = plain(aura)
+    local icon = aura and plain(aura.icon)
+    if type(icon) == "number" and icon > 0 then return icon end
+  end
+end
+
+function P.HealingSpellInRange(spellID, unit)
+  if not P.Supports.HealingSpellRange then return nil end
+  local ok, inRange = pcall(C_Spell.IsSpellInRange, spellID, unit)
+  if not ok or (issecretvalue and issecretvalue(inRange)) then return nil end
+  if type(inRange) == "boolean" then return inRange end
 end
 
 -- Health values are always secret: pass them straight to the widget.

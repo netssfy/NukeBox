@@ -5,8 +5,15 @@ local SIZE, GAP, PADDING = 38, 5, 5
 local ROW_HEIGHT, ROW_GAP, GROUP_PADDING, GRIP_HEIGHT = SIZE + 2 * PADDING, 3, 4, 18
 local ACCENT_WIDTH = 4
 local DEFAULT_BACKGROUND_OPACITY = 20
+local DEFAULT_CENTER_DURATION = 2.5
+ns.KeyCooldownDefaults = {
+  backgroundOpacity = DEFAULT_BACKGROUND_OPACITY,
+  centerDuration = DEFAULT_CENTER_DURATION,
+  voiceRate = P.GetCooldownVoiceRate,
+}
 local ROW_BACKGROUND_ALPHA = 75 / 88
 local COLORS = { { 0.94, 0.28, 0.28 }, { 0.27, 0.58, 1 }, { 0.29, 0.80, 0.42 } }
+local ROW_GROUPS = { { 1, 2 }, { 3 } }
 local bar, centerAnchor, centerPlaceholder, groupGrip
 local groupMoving
 local rows = {}
@@ -31,7 +38,7 @@ function ns.KeyCooldowns_GetConfig()
   if config.locked == nil then config.locked = true end
   if config.backgroundOpacity == nil then config.backgroundOpacity = DEFAULT_BACKGROUND_OPACITY end
   if config.centerLocked == nil then config.centerLocked = true end
-  if config.centerDuration == nil then config.centerDuration = 2.5 end
+  if config.centerDuration == nil then config.centerDuration = DEFAULT_CENTER_DURATION end
   if not config.groupPosition and config.positions then
     for i = 1, #COLORS do
       local position = config.positions[i]
@@ -449,7 +456,7 @@ ShowPendingCenter = function()
     alert.badge.count:SetFormattedText("+%d", batch.count - 1)
   end
   local config = ns.KeyCooldowns_GetConfig()
-  local duration = config and config.centerDuration or 2.5
+  local duration = config and config.centerDuration or DEFAULT_CENTER_DURATION
   local fadeDuration = math.min(0.45, duration * 0.4)
   alert.fade:SetStartDelay(math.max(0, duration - 0.18 - fadeDuration))
   alert.fade:SetDuration(fadeDuration)
@@ -500,7 +507,7 @@ local function Finish(icon)
     icon.exiting = true
     AnimateIcon(icon, icon.x - 10, icon.scale * 0.65, 0, 0.30, true)
   end
-  PlayCenter(icon.entry.texture, icon.row.priority)
+  PlayCenter(icon.entry.texture, icon.priority)
   QueueVoice(icon.entry)
 end
 
@@ -530,26 +537,29 @@ local function ReleaseIcon(icon)
   table.insert(icon.row.pool, icon)
 end
 
-local function SetRow(row, entries)
+local function SetRow(row, layout)
   local previous = {}
   for _, icon in ipairs(row.icons) do previous[icon.entry.id] = icon end
   local icons = {}
-  for order, entry in ipairs(entries) do
-    local icon = previous[entry.id]
-    if icon then
-      previous[entry.id] = nil
-      if entry.spellID ~= icon.entry.spellID or entry.chargeSpellID ~= icon.entry.chargeSpellID
-        or entry.baseSpellID ~= icon.entry.baseSpellID or entry.itemID ~= icon.entry.itemID
-        or entry.slot ~= icon.entry.slot then
-        ReleaseIcon(icon)
-        icon = nil
+  for _, group in ipairs(row.groups) do
+    for _, entry in ipairs(layout[group] or {}) do
+      local icon = previous[entry.id]
+      if icon then
+        previous[entry.id] = nil
+        if entry.spellID ~= icon.entry.spellID or entry.chargeSpellID ~= icon.entry.chargeSpellID
+          or entry.baseSpellID ~= icon.entry.baseSpellID or entry.itemID ~= icon.entry.itemID
+          or entry.slot ~= icon.entry.slot then
+          ReleaseIcon(icon)
+          icon = nil
+        end
       end
+      icon = icon or AcquireIcon(row)
+      icon.entry = entry
+      icon.priority = group
+      icon.order = #icons + 1
+      icon.texture:SetTexture(entry.texture)
+      icons[#icons + 1] = icon
     end
-    icon = icon or AcquireIcon(row)
-    icon.entry = entry
-    icon.order = order
-    icon.texture:SetTexture(entry.texture)
-    icons[#icons + 1] = icon
   end
   for _, icon in pairs(previous) do ReleaseIcon(icon) end
   row.icons = icons
@@ -636,10 +646,10 @@ function ns.KeyCooldowns_Refresh()
   PlaceGroup()
   local config = ns.KeyCooldowns_GetConfig()
   voiceLayout = config and P.ReadKeyCooldownLayout()
-  local layout = config and config.enabled and voiceLayout
+  local layout = config and config.enabled and voiceLayout or {}
   local count = 0
-  for i, row in ipairs(rows) do
-    SetRow(row, layout and layout[i] or {})
+  for _, row in ipairs(rows) do
+    SetRow(row, layout)
     count = count + #row.icons
   end
   if count == 0 then voiceEntries = {}; ClearCenter() end
@@ -695,7 +705,7 @@ end
 function ns.KeyCooldowns_Init()
   InitCenter()
   bar = CreateFrame("Frame", nil, UIParent)
-  bar:SetSize(158, 3 * ROW_HEIGHT + 2 * ROW_GAP + 2 * GROUP_PADDING)
+  bar:SetSize(158, #ROW_GROUPS * (ROW_HEIGHT + ROW_GAP) - ROW_GAP + 2 * GROUP_PADDING)
   bar:SetMovable(true)
   bar:SetClampedToScreen(true)
   bar:RegisterForDrag("LeftButton")
@@ -722,11 +732,12 @@ function ns.KeyCooldowns_Init()
   groupGrip:SetText("拖动冷却组")
   groupGrip:SetTextColor(0.77, 0.81, 0.88)
 
-  for i, color in ipairs(COLORS) do
+  for i, groups in ipairs(ROW_GROUPS) do
+    local color = COLORS[groups[1]]
     local row = CreateFrame("Frame", nil, bar)
     row:SetSize(SIZE + 2 * PADDING + ACCENT_WIDTH, ROW_HEIGHT)
     row.contentWidth = row:GetWidth()
-    row.priority = i
+    row.groups = groups
 
     local fill = row:CreateTexture(nil, "BACKGROUND")
     fill:SetAllPoints()

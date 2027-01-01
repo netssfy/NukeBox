@@ -9,9 +9,14 @@ local addonName, ns = ...
 --   Supports.CarrierUnits       arenaN tokens identify BG objective carriers
 --   Supports.HealthPercentText  UnitHealthPercent with a 0..100 curve
 --   Supports.FriendlyNameplates friendly plates are addon-accessible (runtime)
+--   Supports.HealingSpellRange targeted spell range API is available
+--   HealingSpellInRange(spellID, unit) plain boolean or nil when unknown
+--   TargetAuraEvent             optional unit event for aura updates
+--   ReadTargetAuraIcon(index, harmful) plain texture file ID or nil
 --   Supports.KeyCooldowns      native player cooldown tracking is available
 --   Supports.SpellProcs        native spell alert opacity setting is available
 --   GetSpellProcOpacity()      plain percent (0 means disabled)
+--   GetDefaultSpellProcOpacity() plain native default opacity percent
 --   SetSpellProcOpacity(value) updates native spell alert setting; returns success boolean
 --   Supports.SpellProcAlerts  reactive spell state and native overlay template are available
 --   SpellProcEvents, SpellProcUnitEvents (player), SpellProcRebuildEvents (set)

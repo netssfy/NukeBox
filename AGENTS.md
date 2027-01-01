@@ -5,11 +5,12 @@ NukeBox is meant to be a set of PvP addons for World of Warcraft (`README.md`). 
 
 **Current state:** one addon, `NukeBox/` (WoW Forever, `## Interface: 16001`). See `specs/README.md` for the feature and platform specs. No tests, no build config, no scripts.
 
-## Spec Maintenance
+## Documentation Maintenance
 
 - Every update must include a corresponding spec update. Write or revise the spec before implementing the change.
 - Extend the existing spec when the change belongs to an existing feature. Add a numbered spec and index entry for a distinct feature or a shared feature that spans multiple specs.
 - Record the intended behavior, relevant implementation details and how to verify the change. Mark client behavior that still needs in-game verification.
+- Document every new user-facing feature in `README.md`. When an existing feature changes, update any affected README instructions, specs, and other documentation in the same change. Check the feature description, settings, commands, and verification steps against the implementation before finishing.
 
 ## Architecture & Data Flow
 One addon, `NukeBox/`, loaded by `NukeBox/NukeBox.toc` in this order:
@@ -79,7 +80,7 @@ Established by `NukeBox/`:
 - Save and apply a typed value only after the confirmation button is clicked or Enter is pressed. Losing focus must preserve the unconfirmed input without overwriting the saved value. Escape cancels the edit. Validate input before committing it, and retain invalid drafts for correction. Configuration refreshes must not overwrite unconfirmed input.
 
 ## Important Files
-- `README.md`: one-line project description.
+- `README.md`: user-facing feature overview, installation, configuration, commands, and verification.
 - `LICENSE`: Apache 2.0.
 - `.gitignore`: Lua template. It ignores `*.zip` and `*.tar.gz`, so packaged release archives are not committed.
 - `specs/platform/retail-midnight.md`: baseline Midnight secret-value and PvP API limits, a feasibility matrix, and the "display, don't decide" rules.

@@ -118,12 +118,64 @@ local function Input(page, label, hint, getDB, key, apply, formatValue, parseVal
   page.y = page.y - 33
 end
 
-local function Number(page, label, getDB, key, apply, min, max, integer)
-  Input(page, label, min .. "–" .. max .. (integer and "（整数）" or ""), getDB, key, apply,
-    tostring, function(text)
-      local n = tonumber(text)
-      if n and n >= min and n <= max and (not integer or n % 1 == 0) then return n end
-    end)
+local function NumberSlider(page, label, getDB, key, apply, min, max, step, default)
+  Label(page, "GameFontHighlight", label, 20, page.y - 5)
+  local slider = CreateFrame("Slider", nil, page)
+  slider:SetPoint("TOPLEFT", 230, page.y + 1)
+  slider:SetSize(142, 26)
+  slider:SetOrientation("HORIZONTAL")
+  slider:SetMinMaxValues(min, max)
+  slider:SetValueStep(step)
+  slider:SetObeyStepOnDrag(true)
+  slider:EnableMouse(true)
+
+  local track = slider:CreateTexture(nil, "BACKGROUND")
+  track:SetPoint("LEFT")
+  track:SetPoint("RIGHT")
+  track:SetHeight(4)
+  track:SetColorTexture(0.32, 0.37, 0.44, 1)
+  slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  slider:GetThumbTexture():SetSize(22, 26)
+  local valueText = Label(page, "GameFontHighlight", "", 384, page.y - 5)
+  local reset = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+  reset:SetPoint("TOPLEFT", 431, page.y)
+  reset:SetSize(82, 24)
+  reset:SetText("恢复默认")
+
+  local refreshing = false
+  local function Refresh()
+    local db = getDB()
+    local value = db and db[key]
+    refreshing = true
+    slider:SetEnabled(value ~= nil)
+    reset:SetEnabled(value ~= nil)
+    slider:SetValue(value or min)
+    valueText:SetText(value ~= nil and tostring(value) or "—")
+    refreshing = false
+  end
+
+  local function Save(value)
+    local db = getDB()
+    if not db then return end
+    value = tonumber(string.format("%.2f", value))
+    valueText:SetText(tostring(value))
+    if db[key] == value then return end
+    db[key] = value
+    if apply then apply() end
+  end
+
+  slider:SetScript("OnValueChanged", function(_, value)
+    if not refreshing then Save(value) end
+  end)
+  reset:SetScript("OnClick", function()
+    local value = type(default) == "function" and default() or default
+    if type(value) ~= "number" then return end
+    Save(math.max(min, math.min(max, value)))
+    Refresh()
+  end)
+  page.refresh[#page.refresh + 1] = Refresh
+  Refresh()
+  page.y = page.y - 33
 end
 
 local function Color(page, label, key, getDB, apply)
@@ -401,14 +453,14 @@ local function CreateKeyCooldownsPage()
   local page = Page("NukeBox · 关键技能", "队列随原生冷却设置更新。数值输入后点击确定或按回车保存。", scrollable)
   Check(page, "显示个人冷却队列", ns.KeyCooldowns_GetConfig, "enabled", ns.KeyCooldowns_Refresh)
   Check(page, "锁定冷却组位置（解锁后整体拖动）", ns.KeyCooldowns_GetConfig, "locked", ns.KeyCooldowns_Refresh)
-  Number(page, "冷却组背景不透明度 (%)", ns.KeyCooldowns_GetConfig, "backgroundOpacity",
-    ns.KeyCooldowns_ApplyBackgroundOpacity, 0, 100, true)
+  NumberSlider(page, "冷却组背景不透明度 (%)", ns.KeyCooldowns_GetConfig, "backgroundOpacity",
+    ns.KeyCooldowns_ApplyBackgroundOpacity, 0, 100, 1, ns.KeyCooldownDefaults.backgroundOpacity)
   Check(page, "锁定冷却就绪提示位置（解锁后拖动提示框）", ns.KeyCooldowns_GetConfig, "centerLocked", ns.KeyCooldowns_ApplyCenterSettings)
-  Number(page, "冷却就绪提示时长（秒）", ns.KeyCooldowns_GetConfig, "centerDuration", ns.KeyCooldowns_ApplyCenterSettings, 0.5, 10)
+  NumberSlider(page, "冷却就绪提示时长（秒）", ns.KeyCooldowns_GetConfig, "centerDuration", ns.KeyCooldowns_ApplyCenterSettings, 0.5, 10, 0.1, ns.KeyCooldownDefaults.centerDuration)
   local voiceTest
   if ns.Platform.Supports.CooldownVoice then
     Check(page, "冷却语音播报", ns.KeyCooldowns_GetConfig, "voice")
-    Number(page, "语音速度（0 为正常）", ns.KeyCooldowns_GetConfig, "voiceRate", ns.Options_Refresh, -10, 10, true)
+    NumberSlider(page, "语音速度（0 为正常）", ns.KeyCooldowns_GetConfig, "voiceRate", ns.Options_Refresh, -10, 10, 1, ns.KeyCooldownDefaults.voiceRate)
     if ns.Platform.Supports.CooldownDialogSound then
       local dialog = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
       dialog:SetPoint("TOPLEFT", 16, page.y)
@@ -525,7 +577,7 @@ local function CreateSpellProcsPage()
   page.refresh[#page.refresh + 1] = function()
     config.opacity = P.GetSpellProcOpacity()
   end
-  Number(page, "法术警报不透明度 (%)", DB, "opacity", Apply, 0, 100, true)
+  NumberSlider(page, "法术警报不透明度 (%)", DB, "opacity", Apply, 0, 100, 1, P.GetDefaultSpellProcOpacity)
   if P.Supports.SpellProcAlerts then
     local colorEntry, colorID
     page.refresh[#page.refresh + 1] = function()
@@ -617,11 +669,11 @@ function ns.Options_Init()
   Check(page, "锁定面板位置", DB, "locked")
   Check(page, "显示敌方面板", Enemies, "enabled", panels)
   Check(page, "显示队友面板", Allies, "enabled", panels)
-  Number(page, "敌方面板缩放", Enemies, "scale", panels, 0.5, 2)
-  Number(page, "队友面板缩放", Allies, "scale", panels, 0.5, 2)
-  Number(page, "敌方面板不透明度 (%)", Enemies, "opacity", panels, 0, 100, true)
-  Number(page, "队友面板不透明度 (%)", Allies, "opacity", panels, 0, 100, true)
-  Number(page, "紧凑模式起始人数", DB, "compactAt", panels, 1, 41, true)
+  NumberSlider(page, "敌方面板缩放", Enemies, "scale", panels, 0.5, 2, 0.05, ns.GetSettingDefault("scale", "enemies"))
+  NumberSlider(page, "队友面板缩放", Allies, "scale", panels, 0.5, 2, 0.05, ns.GetSettingDefault("scale", "allies"))
+  NumberSlider(page, "敌方面板不透明度 (%)", Enemies, "opacity", panels, 0, 100, 1, ns.GetSettingDefault("opacity", "enemies"))
+  NumberSlider(page, "队友面板不透明度 (%)", Allies, "opacity", panels, 0, 100, 1, ns.GetSettingDefault("opacity", "allies"))
+  NumberSlider(page, "紧凑模式起始人数", DB, "compactAt", panels, 1, 41, 1, ns.GetSettingDefault("compactAt"))
   local reset = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
   reset:SetSize(160, 26)
   reset:SetPoint("TOPLEFT", 20, page.y - 12)
@@ -635,11 +687,19 @@ function ns.Options_Init()
   Check(page, "启用职业标记", Markers, "enabled", ns.Settings_ApplyMarkers)
   Check(page, "显示敌方标记", Markers, "showEnemies", ns.Settings_ApplyMarkers)
   Check(page, "显示友方标记（需要客户端支持）", Markers, "showAllies", ns.Settings_ApplyMarkers)
+  Check(page, "友方治疗视图", Markers, "healingView", markers)
+  if ns.Platform.Supports.HealingSpellRange then
+    Input(page, "治疗法术 ID", "正整数，0 仅显示血条", Markers, "healingSpellID", markers,
+      tostring, function(text)
+        local id = tonumber(text:match("^%s*(%d+)%s*$"))
+        if id and id <= 2147483647 then return id end
+      end)
+  end
   Check(page, "在战场中自动开启姓名板", Markers, "manageCVars", ns.Settings_ApplyMarkers)
-  Number(page, "图标大小", Markers, "size", markers, 16, 64)
-  Number(page, "垂直偏移", Markers, "offsetY", markers, -64, 128)
-  Number(page, "不透明度", Markers, "alpha", markers, 0, 1)
-  Number(page, "当前目标的图标缩放", Markers, "targetScale", markers, 1, 2)
+  NumberSlider(page, "图标大小", Markers, "size", markers, 16, 64, 1, ns.GetSettingDefault("size", "markers"))
+  NumberSlider(page, "垂直偏移", Markers, "offsetY", markers, -64, 128, 1, ns.GetSettingDefault("offsetY", "markers"))
+  NumberSlider(page, "不透明度", Markers, "alpha", markers, 0, 1, 0.05, ns.GetSettingDefault("alpha", "markers"))
+  NumberSlider(page, "当前目标的图标缩放", Markers, "targetScale", markers, 1, 2, 0.05, ns.GetSettingDefault("targetScale", "markers"))
   Color(page, "敌方边框颜色", "enemyColor", Markers, markers)
   Color(page, "友方边框颜色", "allyColor", Markers, markers)
   Settings.RegisterCanvasLayoutSubcategory(category, page, "职业标记")
