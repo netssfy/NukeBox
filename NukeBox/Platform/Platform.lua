@@ -15,7 +15,8 @@ local addonName, ns = ...
 --   HealingSpellInRange(spellID, unit) plain boolean or nil when unknown
 --   GetHealingRangeSpell()    optional; furthest learned single-target heal ID or nil
 --   TargetAuraEvent             optional unit event for aura updates
---   ReadTargetAuraIcon(index, harmful) plain texture file ID or nil
+--   TargetAuraSpellEvent        optional event for changes to learned spells
+--   ReadTargetAuraIcons(side, limit) array of plain texture file IDs, filtered by side
 --   Supports.KeyCooldowns      native player cooldown tracking is available
 --   Supports.SpellProcs        native spell alert opacity setting is available
 --   GetSpellProcOpacity()      plain percent (0 means disabled)

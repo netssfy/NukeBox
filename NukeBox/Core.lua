@@ -297,6 +297,10 @@ f:RegisterEvent("PLAYER_TARGET_CHANGED")
 if P.TargetAuraEvent then
   handlers[P.TargetAuraEvent] = ns.Markers_OnTargetAurasChanged
   f:RegisterUnitEvent(P.TargetAuraEvent, "target")
+  if P.TargetAuraSpellEvent then
+    handlers[P.TargetAuraSpellEvent] = ns.Markers_OnTargetAurasChanged
+    f:RegisterEvent(P.TargetAuraSpellEvent)
+  end
 end
 
 -- Slash commands ------------------------------------------------------------

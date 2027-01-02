@@ -81,12 +81,12 @@ local function ApplyTargetScale(m)
   m:SetScale(isTarget and db().targetScale or 1)
 end
 
-local function CreateAuraRow(parent, y, r, g, b)
+local function CreateAuraRow(parent, anchor, x, y, r, g, b)
   local icons = {}
   for i = 1, 4 do
     local frame = CreateFrame("Frame", nil, parent)
     frame:SetSize(17, 17)
-    frame:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", (i - 1) * 20, y)
+    frame:SetPoint("BOTTOMLEFT", parent, anchor, x + (i - 1) * 20, y)
     local border = frame:CreateTexture(nil, "BACKGROUND")
     border:SetAllPoints()
     border:SetColorTexture(r, g, b, 1)
@@ -110,30 +110,30 @@ local function CreateHealingView(class)
   bar.range = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   bar.range:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -2)
   if P.TargetAuraEvent then
-    bar.buffs = CreateAuraRow(bar, 3, 0.25, 0.75, 0.35)
-    bar.debuffs = CreateAuraRow(bar, 23, 0.85, 0.25, 0.25)
+    bar.hots = CreateAuraRow(bar, "TOPLEFT", 0, 3, 0.25, 0.75, 0.35)
   end
   return bar
 end
 
-local function UpdateAuraRow(row, isTarget, harmful)
+local function UpdateAuraRow(row, side, isTarget)
+  if not row then return end
+  local icons = isTarget and P.ReadTargetAuraIcons(side, #row)
   for i, frame in ipairs(row) do
-    local icon = isTarget and P.ReadTargetAuraIcon(i, harmful)
+    local icon = icons and icons[i]
     if icon then frame.icon:SetTexture(icon) end
-    frame:SetShown(not not icon)
+    frame:SetShown(icon ~= nil and icon ~= false)
   end
 end
 
-local function UpdateHealingAuras(m)
-  local bar = m.healingBar
-  if not bar.buffs then return end
+local function UpdateTargetAuras(m)
   local isTarget = m.key ~= nil and m.key == ns.targetKey
-  UpdateAuraRow(bar.buffs, isTarget, false)
-  UpdateAuraRow(bar.debuffs, isTarget, true)
+  UpdateAuraRow(m.debuffs, "enemy", isTarget and m.side == "enemy" and m.class:IsShown())
+  UpdateAuraRow(m.healingBar and m.healingBar.hots, "ally", isTarget and m.side == "ally"
+    and healingMarkers[m])
 end
 
 function ns.Markers_OnTargetAurasChanged()
-  for m in pairs(healingMarkers) do UpdateHealingAuras(m) end
+  for _, m in pairs(byUnit) do UpdateTargetAuras(m) end
 end
 
 local function UpdateHealingView(m)
@@ -211,11 +211,14 @@ local function Show(unit, plate, classToken, side, key, marked)
   if healing then
     if not m.healingBar then m.healingBar = CreateHealingView(m.class) end
     UpdateHealingView(m)
-    UpdateHealingAuras(m)
     m.healingBar:Show()
     healingMarkers[m] = true
     if not healingTicker then healingTicker = C_Timer.NewTicker(0.2, RefreshHealingViews) end
   end
+  if side == "enemy" and classShown and P.TargetAuraEvent and not m.debuffs then
+    m.debuffs = CreateAuraRow(m.class, "TOPRIGHT", 5, 0, 0.85, 0.25, 0.25)
+  end
+  UpdateTargetAuras(m)
   m:SetShown(classShown or marked)
 end
 

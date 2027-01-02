@@ -7,6 +7,7 @@ NukeBox is meant to be a set of PvP addons for World of Warcraft (`README.md`). 
 
 ## Documentation Maintenance
 
+- Before every commit, review the staged changes for README impact. Update any affected README sections and stage them in the same commit.
 - Every update must include a corresponding spec update. Write or revise the spec before implementing the change.
 - Extend the existing spec when the change belongs to an existing feature. Add a numbered spec and index entry for a distinct feature or a shared feature that spans multiple specs.
 - Record the intended behavior, relevant implementation details and how to verify the change. Mark client behavior that still needs in-game verification.

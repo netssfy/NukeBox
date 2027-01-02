@@ -1571,16 +1571,116 @@ function P.ClassColor(token)
   return 0.5, 0.5, 0.5
 end
 
+-- Direct healing ticks only. Each group represents one effect across ranks.
+local HOT_RANKS = {
+  { 139, 6074, 6075, 6076, 6077, 6078, 10927, 10928, 10929, 25315 }, -- Renew
+  { 774, 1058, 1430, 2090, 2091, 3627, 8910, 9839, 9840, 9841, 25299 }, -- Rejuvenation
+  { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 }, -- Regrowth
+  { 33763 }, -- Lifebloom
+  { 48438 }, -- Wild Growth
+  { 61295 }, -- Riptide
+}
+
+-- Each row groups the learned spell and the applied effect's ranks.
+local DEBUFF_RANKS = {
+  WARRIOR = {
+    { 1715, 7372, 7373 }, -- Hamstring
+    { 772, 6546, 6547, 6548, 11572, 11573, 11574 }, -- Rend
+    { 12294, 21551, 21552, 21553 }, -- Mortal Strike
+    { 12323 }, -- Piercing Howl
+    { 7386, 7405, 8380, 11596, 11597 }, -- Sunder Armor
+    { 1160, 6190, 11554, 11555, 11556 }, -- Demoralizing Shout
+  },
+  ROGUE = {
+    { 703, 8631, 8632, 8633, 11289, 11290 }, -- Garrote
+    { 1943, 8639, 8640, 11273, 11274, 11275 }, -- Rupture
+    { 408, 8643 }, -- Kidney Shot
+    { 1833 }, -- Cheap Shot
+    { 2094 }, -- Blind
+    { 6770, 2070, 11297 }, -- Sap
+  },
+  PALADIN = { { 853, 5588, 5589, 10308 }, { 20066 } }, -- Hammer of Justice, Repentance
+  SHAMAN = { { 8056, 8058, 10472, 10473 }, { 8050, 8052, 8053, 10447, 10448, 29228 } }, -- Frost/Flame Shock
+  DRUID = {
+    { 339, 1062, 5195, 5196, 9852, 9853 }, -- Entangling Roots
+    { 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 }, -- Moonfire
+    { 1822, 1823, 1824, 9904 }, -- Rake
+    { 1079, 9492, 9493, 9752, 9894, 9896 }, -- Rip
+    { 770, 778, 9749, 9907 }, -- Faerie Fire
+  },
+  HUNTER = {
+    { 5116 }, -- Concussive Shot
+    { 1978, 13549, 13550, 13551, 13552, 13553, 13554, 13555, 25295 }, -- Serpent Sting
+    { 3034, 14279, 14280 }, -- Viper Sting
+    { 1130, 14323, 14324, 14325 }, -- Hunter's Mark
+  },
+  MAGE = {
+    { 122, 865, 6131, 10230 }, -- Frost Nova
+    { 118, 12824, 12825, 12826 }, -- Polymorph
+    { 120, 8492, 10159, 10160, 10161 }, -- Cone of Cold
+  },
+  WARLOCK = {
+    { 172, 6222, 6223, 7648, 11671, 11672, 25311 }, -- Corruption
+    { 980, 1014, 6217, 11711, 11712, 11713 }, -- Curse of Agony
+    { 1714, 11719 }, -- Curse of Tongues
+    { 702, 1108, 6205, 7646, 11707, 11708 }, -- Curse of Weakness
+    { 5782, 6213, 6215 }, -- Fear
+  },
+  PRIEST = {
+    { 589, 594, 970, 992, 2767, 10892, 10893, 10894 }, -- Shadow Word: Pain
+    { 8122, 8124, 10888, 10890 }, -- Psychic Scream
+    { 15487 }, -- Silence
+  },
+}
+
 if C_UnitAuras and type(C_UnitAuras.GetAuraDataByIndex) == "function" then
   P.TargetAuraEvent = "UNIT_AURA"
+  P.TargetAuraSpellEvent = "SPELLS_CHANGED"
 
-  function P.ReadTargetAuraIcon(index, harmful)
+  local function IndexRanks(index, ranks)
+    for _, id in ipairs(ranks) do index[id] = ranks[1] end
+  end
+
+  local hots = {}
+  for _, ranks in ipairs(HOT_RANKS) do IndexRanks(hots, ranks) end
+
+  local function GetKnownDebuffs()
+    local debuffs = {}
+    if not C_SpellBook or not C_SpellBook.IsSpellKnown then return debuffs end
+    for _, ranks in ipairs(DEBUFF_RANKS[P.UnitClassToken("player")] or {}) do
+      for _, id in ipairs(ranks) do
+        if plain(C_SpellBook.IsSpellKnown(id)) == true then
+          IndexRanks(debuffs, ranks)
+          break
+        end
+      end
+    end
+    return debuffs
+  end
+
+  function P.ReadTargetAuraIcons(side, limit)
+    local harmful = side == "enemy"
     local filter = harmful and "HARMFUL" or "HELPFUL"
-    local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", index, filter)
-    if not ok then return nil end
-    aura = plain(aura)
-    local icon = aura and plain(aura.icon)
-    if type(icon) == "number" and icon > 0 then return icon end
+    local wanted = harmful and GetKnownDebuffs() or hots
+    local icons, seen = {}, {}
+    if not next(wanted) then return icons end
+
+    for index = 1, 255 do
+      local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, "target", index, filter)
+      if not ok then break end
+      if not issecretvalue or not issecretvalue(aura) then
+        if not aura then break end
+        local spellID = plain(aura.spellId)
+        local effect = wanted[spellID]
+        local icon = effect and not seen[effect] and plain(aura.icon)
+        if type(icon) == "number" and icon > 0 then
+          seen[effect] = true
+          icons[#icons + 1] = icon
+          if #icons == limit then break end
+        end
+      end
+    end
+    return icons
   end
 end
 
