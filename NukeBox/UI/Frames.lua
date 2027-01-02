@@ -199,6 +199,19 @@ local function SavePosition(panel)
   panel.db.point = { point, "UIParent", relPoint, x, y }
 end
 
+local function StopPanelDrag(panel)
+  if not panel.dragging then return end
+  if InCombatLockdown() then
+    panel.pendingDragStop = true
+    ns.pendingLayout = true
+    return
+  end
+  panel.dragging = nil
+  panel.pendingDragStop = nil
+  panel.frame:StopMovingOrSizing()
+  SavePosition(panel)
+end
+
 local function ApplyPresentation(panel)
   local p = panel.db.point
   panel.frame:ClearAllPoints()
@@ -285,13 +298,14 @@ function ns.Panel_Create(kind, title)
   header:SetHeight(HEADER_H)
   header:EnableMouse(true)
   header:RegisterForDrag("LeftButton")
-  header:SetScript("OnDragStart", function()
-    if not NukeBoxDB.locked and not InCombatLockdown() then f:StartMoving() end
-  end)
-  header:SetScript("OnDragStop", function()
-    f:StopMovingOrSizing()
-    SavePosition(panel)
-  end)
+  local function StartDrag()
+    if NukeBoxDB.locked or InCombatLockdown() then return end
+    panel.dragging = true
+    f:StartMoving()
+  end
+  local function StopDrag() StopPanelDrag(panel) end
+  header:SetScript("OnDragStart", StartDrag)
+  header:SetScript("OnDragStop", StopDrag)
   local hbg = header:CreateTexture(nil, "BACKGROUND")
   hbg:SetAllPoints()
   hbg:SetColorTexture(0, 0, 0, 0.6)
@@ -312,12 +326,9 @@ function ns.Panel_Create(kind, title)
   nameButton:SetScript("OnMouseDown", function(self) self.dragged = false end)
   nameButton:SetScript("OnDragStart", function(self)
     self.dragged = true
-    if not NukeBoxDB.locked and not InCombatLockdown() then f:StartMoving() end
+    StartDrag()
   end)
-  nameButton:SetScript("OnDragStop", function()
-    f:StopMovingOrSizing()
-    SavePosition(panel)
-  end)
+  nameButton:SetScript("OnDragStop", StopDrag)
   nameButton:SetScript("OnClick", function(self)
     if not self.dragged then SelectSort(panel, "class") end
   end)
@@ -492,6 +503,7 @@ function ns.Panels_OnRegenEnabled()
   if not ns.pendingLayout then return end
   ns.pendingLayout = false
   for _, panel in pairs(ns.panels) do
+    if panel.pendingDragStop then StopPanelDrag(panel) end
     if panel.pendingPosition then
       ApplyPresentation(panel)
       panel.pendingPosition = nil
