@@ -10,6 +10,7 @@ local pcall, type, format = pcall, type, string.format
 local UnitExists, UnitIsPlayer, UnitName = UnitExists, UnitIsPlayer, UnitName
 local UnitClassBase, UnitCanAttack, UnitGUID = UnitClassBase, UnitCanAttack, UnitGUID
 local UnitHealth, UnitHealthMax, UnitHealthPercent = UnitHealth, UnitHealthMax, UnitHealthPercent
+local UnitIsUnit = UnitIsUnit
 local UnitIsConnected, UnitIsDeadOrGhost = UnitIsConnected, UnitIsDeadOrGhost
 local UnitIsGhost, GetAreaSpiritHealerTime = UnitIsGhost, GetAreaSpiritHealerTime
 local GetRaidTargetIndex, SetRaidTargetIconTexture = GetRaidTargetIndex, SetRaidTargetIconTexture
@@ -27,6 +28,7 @@ P.Supports.CarrierUnits = true
 P.Supports.HealthPercentText = UnitHealthPercent ~= nil and CurveConstants ~= nil and CurveConstants.ScaleTo100 ~= nil
 P.Supports.FriendlyNameplates = true -- flipped to false at runtime by Markers
 P.Supports.HealingSpellRange = C_Spell ~= nil and type(C_Spell.IsSpellInRange) == "function"
+P.Supports.HealingGroupRange = P.Supports.HealingSpellRange and type(UnitIsUnit) == "function"
 P.Supports.BattlefieldMap = type(BattlefieldMap_ToggleUI) == "function"
 P.Supports.ScoreTotals = C_PvP ~= nil and C_PvP.GetScoreInfo ~= nil
 P.Supports.ScoreRank = P.Supports.ScoreTotals
@@ -77,6 +79,62 @@ end
 
 local C_SpellBook, C_SpellActivationOverlay = C_SpellBook, C_SpellActivationOverlay
 local C_UnitAuras = C_UnitAuras
+
+-- Match localized names to include learned ranks from the player's spellbook.
+local HEALING_SPELLS = {
+  PRIEST = { 2050, 2054, 2060, 2061, 139, 19236, 47540 },
+  PALADIN = { 635, 19750, 20473, 633, 85673 },
+  SHAMAN = { 331, 8004, 77472, 61295 },
+  DRUID = { 5185, 8936, 774, 18562, 33763, 50464 },
+}
+
+if P.Supports.HealingSpellRange and C_Spell.GetSpellName and C_Spell.GetSpellInfo and C_SpellBook and C_SpellBook.GetNumSpellBookSkillLines
+  and C_SpellBook.GetSpellBookSkillLineInfo and C_SpellBook.GetSpellBookItemType
+  and C_SpellBook.GetSpellBookItemName and C_SpellBook.IsSpellKnown then
+  local cachedSpell
+  local events = CreateFrame("Frame")
+  events:RegisterEvent("PLAYER_ENTERING_WORLD")
+  events:RegisterEvent("SPELLS_CHANGED")
+  events:SetScript("OnEvent", function() cachedSpell = nil end)
+
+  function P.GetHealingRangeSpell()
+    if cachedSpell ~= nil then return cachedSpell or nil end
+    cachedSpell = false
+    local names, seen = {}, {}
+    local bestRange = 0
+    local class = plain(UnitClassBase("player"))
+    for _, id in ipairs(HEALING_SPELLS[class] or {}) do
+      local name = plain(C_Spell.GetSpellName(id))
+      if name then names[name] = true end
+    end
+    if not next(names) then return nil end
+    local bank = Enum.SpellBookSpellBank.Player
+    for tab = 1, C_SpellBook.GetNumSpellBookSkillLines() do
+      local line = C_SpellBook.GetSpellBookSkillLineInfo(tab)
+      if line and not line.offSpecID then
+        local offset = line.itemIndexOffset
+        for slot = offset + 1, offset + line.numSpellBookItems do
+          local kind, actionID, spellID = C_SpellBook.GetSpellBookItemType(slot, bank)
+          local id = plain(spellID) or plain(actionID)
+          if kind == Enum.SpellBookItemType.Spell and id and not seen[id]
+            and plain(C_SpellBook.IsSpellKnown(id)) == true then
+            local name = plain(C_SpellBook.GetSpellBookItemName(slot, bank))
+            if name and names[name] then
+              seen[id] = true
+              local info = plain(C_Spell.GetSpellInfo(id))
+              local range = info and plain(info.maxRange)
+              if type(range) == "number" and range > bestRange then
+                bestRange, cachedSpell = range, id
+              end
+            end
+          end
+        end
+      end
+    end
+    return cachedSpell or nil
+  end
+end
+
 local PROC_OVERLAY_ID = 7384 -- private container key, independent of the selected spell
 local PROC_TEXTURE = 450917 -- GenericArc 01, embedded in the client
 local NATIVE_OVERLAY_SIZE = 256 * 0.8
@@ -1531,6 +1589,11 @@ function P.HealingSpellInRange(spellID, unit)
   local ok, inRange = pcall(C_Spell.IsSpellInRange, spellID, unit)
   if not ok or (issecretvalue and issecretvalue(inRange)) then return nil end
   if type(inRange) == "boolean" then return inRange end
+end
+
+function P.HealingGroupInRange(unit, spellID)
+  if plain(UnitIsUnit(unit, "player")) == true then return true end
+  if spellID then return P.HealingSpellInRange(spellID, unit) end
 end
 
 -- Health values are always secret: pass them straight to the widget.

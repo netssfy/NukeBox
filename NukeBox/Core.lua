@@ -15,6 +15,7 @@ local DEFAULTS = {
   objectiveTimers = { enabled = true },
   queueTimer = { enabled = true, locked = false },
   graveyardTimer = { enabled = true, locked = false },
+  healingList = { locked = true },
   battlegrounds = {
     warsong = { enemies = true, allies = true, objectives = true },
     arathi = { enemies = true, allies = true, objectives = true },
@@ -28,7 +29,6 @@ local DEFAULTS = {
     showEnemies = true,
     showAllies = true,
     healingView = false,
-    healingSpellID = 0,
     size = 32,
     offsetY = 8,
     alpha = 1.0,
@@ -142,6 +142,7 @@ local function Activate()
   ns.Panel_SetList(ns.enemyPanel, ns.enemyOrder)
   ns.Core_UpdatePanelVisibility()
   ns.Allies_Rebuild()
+  ns.Allies_SetHealingListEnabled(NukeBoxDB.markers.healingView)
   P.RequestScores()
   ticker = C_Timer.NewTicker(5, P.RequestScores)
   ns.NameplateCVars_Enter()
@@ -159,6 +160,7 @@ local function Deactivate()
   ClearHealerMarks()
   ns.Roster_Reset()
   ns.Allies_Clear()
+  ns.Allies_SetHealingListEnabled(false)
   ns.Panel_SetList(ns.enemyPanel, ns.enemyOrder)
   ns.Panel_SetShown(ns.enemyPanel, false)
   ns.Panel_SetShown(ns.allyPanel, false)
@@ -218,6 +220,7 @@ handlers.ZONE_CHANGED_NEW_AREA = handlers.PLAYER_ENTERING_WORLD
 
 function handlers.PLAYER_REGEN_ENABLED()
   ns.Panels_OnRegenEnabled()
+  ns.Allies_HealingListOnRegenEnabled()
   ns.NameplateCVars_OnRegenEnabled()
   if active and not ns.testMode then P.RequestScores() end
 end
@@ -228,6 +231,7 @@ end
 
 function handlers.GROUP_ROSTER_UPDATE()
   ns.Allies_Rebuild()
+  ns.Allies_RefreshHealingList()
 end
 
 function handlers.PVP_MATCH_STATE_CHANGED()
@@ -329,9 +333,14 @@ function ns.Settings_ApplyPanels()
   ns.Controls_Refresh()
 end
 
+function ns.Settings_ApplyHealingView()
+  ns.Markers_Refresh()
+  ns.Allies_SetHealingListEnabled(active and NukeBoxDB.markers.healingView)
+end
+
 function ns.Settings_ApplyMarkers()
   if active then ns.NameplateCVars_Refresh() end
-  ns.Markers_Refresh()
+  ns.Settings_ApplyHealingView()
   ns.Controls_Refresh()
 end
 

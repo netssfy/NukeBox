@@ -10,7 +10,10 @@ local addonName, ns = ...
 --   Supports.HealthPercentText  UnitHealthPercent with a 0..100 curve
 --   Supports.FriendlyNameplates friendly plates are addon-accessible (runtime)
 --   Supports.HealingSpellRange targeted spell range API is available
+--   Supports.HealingGroupRange targeted spell range checks are available for group units
+--   HealingGroupInRange(unit, spellID) true for self; plain boolean or nil when unknown for teammates
 --   HealingSpellInRange(spellID, unit) plain boolean or nil when unknown
+--   GetHealingRangeSpell()    optional; furthest learned single-target heal ID or nil
 --   TargetAuraEvent             optional unit event for aura updates
 --   ReadTargetAuraIcon(index, harmful) plain texture file ID or nil
 --   Supports.KeyCooldowns      native player cooldown tracking is available

@@ -687,14 +687,6 @@ function ns.Options_Init()
   Check(page, "启用职业标记", Markers, "enabled", ns.Settings_ApplyMarkers)
   Check(page, "显示敌方标记", Markers, "showEnemies", ns.Settings_ApplyMarkers)
   Check(page, "显示友方标记（需要客户端支持）", Markers, "showAllies", ns.Settings_ApplyMarkers)
-  Check(page, "友方治疗视图", Markers, "healingView", markers)
-  if ns.Platform.Supports.HealingSpellRange then
-    Input(page, "治疗法术 ID", "正整数，0 仅显示血条", Markers, "healingSpellID", markers,
-      tostring, function(text)
-        local id = tonumber(text:match("^%s*(%d+)%s*$"))
-        if id and id <= 2147483647 then return id end
-      end)
-  end
   Check(page, "在战场中自动开启姓名板", Markers, "manageCVars", ns.Settings_ApplyMarkers)
   NumberSlider(page, "图标大小", Markers, "size", markers, 16, 64, 1, ns.GetSettingDefault("size", "markers"))
   NumberSlider(page, "垂直偏移", Markers, "offsetY", markers, -64, 128, 1, ns.GetSettingDefault("offsetY", "markers"))
@@ -703,6 +695,15 @@ function ns.Options_Init()
   Color(page, "敌方边框颜色", "enemyColor", Markers, markers)
   Color(page, "友方边框颜色", "allyColor", Markers, markers)
   Settings.RegisterCanvasLayoutSubcategory(category, page, "职业标记")
+
+  page = Page("NukeBox · 治疗", "配置友方姓名板的治疗视图和战场治疗列表。")
+  Check(page, "友方治疗视图", Markers, "healingView", ns.Settings_ApplyHealingView)
+  if ns.Platform.Supports.HealingGroupRange then
+    local function HealingList() return NukeBoxDB.healingList end
+    Check(page, "锁定治疗列表位置", HealingList, "locked", ns.Allies_ApplyHealingListPosition)
+  end
+  Settings.RegisterCanvasLayoutSubcategory(category, page, "治疗")
+
   if ns.Platform.Supports.KeyCooldowns then CreateKeyCooldownsPage() end
   if ns.Platform.Supports.SpellProcs then CreateSpellProcsPage() end
   if ns.Platform.Supports.QueueInviteTimer or ns.Platform.Supports.GraveyardTimer then CreateOtherPage() end

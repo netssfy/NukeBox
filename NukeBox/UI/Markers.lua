@@ -139,10 +139,9 @@ end
 local function UpdateHealingView(m)
   local bar = m.healingBar
   P.SetHealth(bar, m.unit)
-  local spellID = db().healingSpellID
-  local checkRange = P.Supports.HealingSpellRange and spellID > 0
+  local spellID = P.GetHealingRangeSpell and P.GetHealingRangeSpell()
   local inRange
-  if checkRange then inRange = P.HealingSpellInRange(spellID, m.unit) end
+  if spellID then inRange = P.HealingSpellInRange(spellID, m.unit) end
   local outOfRange = inRange == false
   m.icon:SetDesaturated(outOfRange)
   if outOfRange then
@@ -152,7 +151,7 @@ local function UpdateHealingView(m)
     bar:SetStatusBarColor(0.2, 0.85, 0.35)
     bar.range:SetText(inRange and "射程内" or "射程未知")
   end
-  bar.range:SetShown(checkRange == true)
+  bar.range:SetShown(P.Supports.HealingSpellRange == true)
 end
 
 local function RefreshHealingViews()
